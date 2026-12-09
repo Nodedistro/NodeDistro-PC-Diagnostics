@@ -1,4 +1,4 @@
-# NodeDistro PC Diagnostics — native C# preview 0.8.0
+# NodeDistro PC Diagnostics — native C# preview 0.8.1
 
 Windows x64 WinForms application compiled directly to an EXE; no PowerShell launcher, runtime scripts or build scripts. Uses Windows WMI/Storage APIs and native Windows utilities. Build with Python 3, .NET Framework compiler and .NET SDK 8 on Windows: python build/build.py. CI uses cmd and Python for compilation and MSI installation checks. Recovery ISO builder uses ADK batch tools.
 
@@ -10,3 +10,6 @@ Partition inventory is read-only inside the app; create, resize, format and dele
 
 ## Downloads
 [Releases](https://github.com/Nodedistro/NodeDistro-PC-Diagnostics/releases) • [Website](https://nodedistro.github.io/NodeDistro-PC-Diagnostics/). Private repo access required. New versions publish automatically after passing packaging checks. Do not use disk-changing tools on irreplaceable data; test in an isolated VM with disposable media. See testing/RELEASE-CHECKLIST.md.
+
+## Approved pricing
+Free CAD $0. Premium CAD $4.99/month, $39.99/year, $99.99 lifetime (1 PC planned). Business CAD $19.99/month, $179.99/year, $399.99 lifetime (5 PCs planned). Before applicable taxes. All preview features remain unlocked; checkout, payment collection and activation are not enabled. The catalog is not a billing service or proof of license entitlement. See billing/README.md for implementation requirements.

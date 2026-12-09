@@ -6,7 +6,7 @@
       "id": "free",
       "name": "Free",
       "audience": "Personal use",
-      "price": "$0",
+      "price": "$0 CAD",
       "availability": "Preview available",
       "features": [
         "PC hardware inventory",
@@ -21,8 +21,8 @@
       "id": "premium",
       "name": "Premium",
       "audience": "Advanced personal maintenance",
-      "price": "Pricing to be announced",
-      "availability": "Planned paid edition",
+      "price": "$4.99/month, $39.99/year, $99.99 lifetime (CAD)",
+      "availability": "Pricing approved; purchases not yet available",
       "features": [
         "Everything in Free",
         "CPU and WebGL 2 benchmarks",
@@ -30,14 +30,20 @@
         "Verified raw-image cloning",
         "GPT image inspection and repair copy",
         "Advanced recovery workspace"
-      ]
+      ],
+      "activationLimit": 1,
+      "pricesMinor": {
+        "monthly": 499,
+        "yearly": 3999,
+        "lifetime": 9999
+      }
     },
     {
       "id": "business",
       "name": "Business",
       "audience": "IT teams and repair technicians",
-      "price": "Pricing to be announced",
-      "availability": "Planned commercial edition",
+      "price": "$19.99/month, $179.99/year, $399.99 lifetime (CAD)",
+      "availability": "Pricing approved; purchases not yet available",
       "features": [
         "Everything in Premium",
         "Local inventory CSV export (preview)",
@@ -45,7 +51,17 @@
         "Multi-device activation (planned)",
         "Centralized device inventory (planned)",
         "Deployment and support options (planned)"
-      ]
+      ],
+      "activationLimit": 5,
+      "pricesMinor": {
+        "monthly": 1999,
+        "yearly": 17999,
+        "lifetime": 39999
+      }
     }
-  ]
+  ],
+  "currency": "CAD",
+  "taxIncluded": false,
+  "checkoutEnabled": false,
+  "billingStatus": "Approved pricing; checkout and license activation are not available yet."
 }

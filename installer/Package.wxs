@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="NodeDistro PC Diagnostics" Manufacturer="NodeDistro" Version="0.8.0" UpgradeCode="F179F9D9-34BF-469C-AB36-71852AB75F81" Scope="perMachine">
+  <Package Name="NodeDistro PC Diagnostics" Manufacturer="NodeDistro" Version="0.8.1" UpgradeCode="F179F9D9-34BF-469C-AB36-71852AB75F81" Scope="perMachine">
     <MajorUpgrade DowngradeErrorMessage="A newer version is already installed."/>
     <MediaTemplate EmbedCab="yes"/>
     <StandardDirectory Id="ProgramFiles64Folder">
