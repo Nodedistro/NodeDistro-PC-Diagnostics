@@ -1,0 +1,4 @@
+# Neon Functions sandbox migration
+The deployed foundation has GET /healthz and GET /catalog. All checkout, account, webhook and licensing routes fail closed (503) until the Node.js port and authorized sandbox configuration are verified. This is not a functional payment service yet. The Python local harness remains unchanged. Neon Functions runs Node.js 24, not Python. The GitHub Pages website remains separate.
+
+Next: port authenticated order ownership, Stripe test-only checkout, signed webhook verification and transactional activation to Node.js, use the restricted ndpc_sandbox_app database role rather than the auto-injected owner credential, and validate with test payments. Keep all secrets in Neon Functions write-only environment variables. Do not enable real payments. Deploy the foundation with neon functions deploy pcdiagbilling --src billing/neon-function/index.mjs on the dedicated project/branch.

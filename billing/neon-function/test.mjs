@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import handler from "./index.mjs";
+const call=(path,method="GET")=>handler.fetch(new Request("https://example.invalid"+path,{method}));
+assert.equal((await (await call("/healthz")).json()).checkoutEnabled,false);
+const catalog=await (await call("/catalog")).json();
+assert.equal(Object.keys(catalog.plans).length,6);
+assert.equal(catalog.plans.premium_monthly.amount,499);
+for(const path of ["/checkout","/login","/webhook","/api/test-license/activate"]) assert.equal((await call(path,"POST")).status,503);
+assert.equal((await call("/missing")).status,404);
+console.log("Foundation checks passed");
