@@ -11,6 +11,7 @@ export function postgresStore(pool){
       const r=await run("UPDATE ndpc_sandbox.orders SET stripe_session=$2,checkout_url=$3 WHERE id=$1 AND (stripe_session IS NULL OR stripe_session=$2)",[id,session,url]);
       if(r.rowCount!==1)throw new Error("Checkout conflict");
     },
+    listOrders:async owner=>(await run("SELECT id,plan FROM ndpc_sandbox.orders WHERE owner=$1 ORDER BY created DESC LIMIT 100",[owner])).rows,
     getOwnedOrder:(owner,id)=>first("SELECT * FROM ndpc_sandbox.orders WHERE owner=$1 AND id=$2",[owner,id]),
     async ensureLicense(id,digest){
       await run("INSERT INTO ndpc_sandbox.licenses(order_id,key_hash) VALUES($1,$2) ON CONFLICT DO NOTHING",[id,digest]);

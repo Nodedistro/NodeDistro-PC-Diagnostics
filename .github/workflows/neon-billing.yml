@@ -16,4 +16,8 @@ jobs:
         with:
           node-version: '24'
       - run: node billing/neon-function/test.mjs
-      - run: node --test billing/neon-function/core.test.mjs
+      - run: node --test billing/neon-function/*.test.mjs
+      - run: npm install --ignore-scripts
+        working-directory: billing/neon-function
+      - run: npm run build
+        working-directory: billing/neon-function
