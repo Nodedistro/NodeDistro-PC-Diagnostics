@@ -1,5 +1,5 @@
 # Advanced preview tools. Loaded into the diagnostics UI.
-$script:ndVersion=[version]'0.5.0'
+$script:ndVersion=[version]'0.6.0'
 $script:ndReleaseUrl='https://github.com/Nodedistro/NodeDistro-PC-Diagnostics/releases'
 $script:ndVersionUrl='https://nodedistro.github.io/NodeDistro-PC-Diagnostics/version.json'
 $script:ndUpdateText='Not checked yet.'
@@ -102,12 +102,14 @@ CPU WinSAT: native Windows processor assessment, where available.
 Graphics WinSAT: legacy desktop graphics assessment, where available.
 
 Results vary with power mode, background work and driver support.
-Legacy Windows graphics assessments are not modern gaming FPS tests.
+WebGL 2: bounded browser shader test with GPU timing when supported.
+Legacy Windows graphics assessments and WebGL tests are not gaming FPS tests.
 Unsupported or unsuccessful assessments must not be treated as scores.
 Save your work, and do not benchmark a machine with cooling or stability issues.
 '@
     Tool-Button 'CPU quick test' {Standard-Tools;Show-Section 'CPU quick benchmark' {Invoke-NDHashBenchmark};Tool-Button 'Back to benchmarks' {Show-NDBenchmarks}}
     Tool-Button 'CPU WinSAT' {if(Test-Path (Join-Path $env:SystemRoot 'System32\winsat.exe')){Open-Console 'winsat cpu -encryption' 'Run the Windows CPU assessment? It temporarily increases CPU load.'}else{Show-Error 'WinSAT is not available.'}}
+    Tool-Button 'WebGL 2 benchmark' {try{Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList ('"'+(Join-Path $PSScriptRoot 'GpuBenchmark.html')+'"')}catch{Show-Error $_.Exception.Message}}
     Tool-Button 'Graphics WinSAT' {if(Test-Path (Join-Path $env:SystemRoot 'System32\winsat.exe')){Open-Console 'winsat dwm' 'Run the legacy Windows desktop graphics assessment? It may be unsupported on this Windows version.'}else{Show-Error 'WinSAT is not available.'}}
 }
 function Read-NDImageHeader{

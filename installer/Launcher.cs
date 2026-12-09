@@ -9,13 +9,13 @@ using System.Windows.Forms;
 [assembly: AssemblyProduct("NodeDistro PC Diagnostics")]
 [assembly: AssemblyCompany("NodeDistro")]
 [assembly: AssemblyDescription("Windows diagnostics and partition management preview")]
-[assembly: AssemblyVersion("0.5.0.0")]
-[assembly: AssemblyFileVersion("0.5.0.0")]
+[assembly: AssemblyVersion("0.6.0.0")]
+[assembly: AssemblyFileVersion("0.6.0.0")]
 internal static class Launcher
 {
     private static readonly string[] Scripts = {
         "Start-PartitionManager.ps1", "Diagnostics.ps1",
-        "PartitionManager.ps1", "PartitionCreation.ps1", "AdvancedTools.ps1"
+        "PartitionManager.ps1", "PartitionCreation.ps1", "AdvancedTools.ps1", "NativeTools.ps1", "ImageEngine.cs", "GpuBenchmark.html"
     };
     [STAThread]
     private static int Main(string[] args)

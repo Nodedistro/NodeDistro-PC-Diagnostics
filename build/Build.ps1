@@ -2,7 +2,7 @@
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root
-$names=@('Start-PartitionManager.ps1','Diagnostics.ps1','PartitionManager.ps1','PartitionCreation.ps1','AdvancedTools.ps1')
+$names=@('Start-PartitionManager.ps1','Diagnostics.ps1','PartitionManager.ps1','PartitionCreation.ps1','AdvancedTools.ps1','NativeTools.ps1')
 foreach($name in $names){
     $path=Join-Path $root "app\$name"
     if(-not (Test-Path -LiteralPath $path -PathType Leaf)){throw "Missing $name"}
@@ -10,13 +10,15 @@ foreach($name in $names){
     [void][System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
     if($errors.Count){throw ("PowerShell parser errors in "+$name+": "+($errors | Out-String))}
 }
+Add-Type -Path (Join-Path $root 'app\ImageEngine.cs') -ErrorAction Stop
+if([NDImageEngine]::Crc32([Text.Encoding]::ASCII.GetBytes('123456789'),9) -ne [uint32]3421780262){throw 'CRC32 self-test failed'}
 $dist=Join-Path $root 'dist'
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 $exe=Join-Path $dist 'NodeDistro-PC-Diagnostics-x64.exe'
 $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if(-not (Test-Path $csc)){throw '.NET Framework compiler missing'}
 $compilerArgs=@('/nologo','/target:winexe','/platform:x64','/optimize+','/reference:System.Windows.Forms.dll',"/out:$exe","/win32manifest:$root\installer\app.manifest")
-foreach($name in $names){$compilerArgs+="/resource:$root\app\$name,$name"}
+foreach($name in ($names+@('ImageEngine.cs','GpuBenchmark.html'))){$compilerArgs+="/resource:$root\app\$name,$name"}
 $compilerArgs+="$root\installer\Launcher.cs"
 & $csc @compilerArgs
 if($LASTEXITCODE -ne 0){throw "EXE compile failed: $LASTEXITCODE"}
