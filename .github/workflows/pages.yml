@@ -25,6 +25,14 @@ jobs:
           test -s docs/index.html
           test -s docs/styles.css
           test -s docs/guide.html
+      - name: Generate published preview manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate | jq -s '[.[][] | select(.draft == false and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")) and ([.assets[].name] | contains(["NodeDistro-PC-Diagnostics-x64.exe","NodeDistro-PC-Diagnostics-x64.msi","SHA256SUMS.txt"])))] | sort_by(.tag_name | ltrimstr("v") | split(".") | map(tonumber)) | last | {version: ((.tag_name // "v0.0.0") | ltrimstr("v"))}' > docs/version.json
+          test -s docs/version.json
       - uses: actions/upload-pages-artifact@v3
         with:
           name: github-pages

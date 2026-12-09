@@ -2,7 +2,7 @@
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $root
-$names=@('Start-PartitionManager.ps1','Diagnostics.ps1','PartitionManager.ps1','PartitionCreation.ps1')
+$names=@('Start-PartitionManager.ps1','Diagnostics.ps1','PartitionManager.ps1','PartitionCreation.ps1','AdvancedTools.ps1')
 foreach($name in $names){
     $path=Join-Path $root "app\$name"
     if(-not (Test-Path -LiteralPath $path -PathType Leaf)){throw "Missing $name"}

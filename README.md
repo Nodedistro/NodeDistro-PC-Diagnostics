@@ -23,3 +23,6 @@ Unsigned preview. Always back up important files and use a disposable Windows VM
 CI tests PowerShell syntax, embedded resources and MSI installation/uninstallation, not actual disk mutations, GUI behavior, or hardware-specific functionality. Do not treat successful packaging as production safety certification. Build outputs are unsigned. Code signing and a full Windows VM/VHD functional test are outstanding.
 
 See [the release validation checklist](testing/RELEASE-CHECKLIST.md) before considering any build production-ready.
+
+## Advanced tools (0.5 preview)
+Automatic HTTPS version checks notify about new published previews; unsigned packages are installed manually. Bounded CPU hashing and Windows-native CPU/desktop graphics assessments are available, not modern gaming benchmarks. Live temperatures use Windows storage and ACPI sources plus an optional running LibreHardwareMonitor WMI provider; unavailable readings are not inferred. The recovery workspace inspects raw GPT image signatures read-only and opens official Rescuezilla, GParted and TestDisk resources; the Windows Recovery Drive wizard creates recovery USB media. Native physical disk cloning, partition relocation, deleted partition restoration, a custom bootable ISO and silent updating remain unimplemented. The external projects are not bundled or automatically installed.

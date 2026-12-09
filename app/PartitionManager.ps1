@@ -1,4 +1,4 @@
-﻿# NodeDistro Partition Manager 0.4 - Windows PowerShell 5.1 / Windows 10-11
+﻿# NodeDistro Partition Manager 0.5 - Windows PowerShell 5.1 / Windows 10-11
 #requires -Version 5.1
 #requires -RunAsAdministrator
 $ErrorActionPreference = 'Stop'
@@ -52,7 +52,7 @@ function Update-Pending { if ($null -eq $script:pending) { $pendingLabel.Text='N
 function New-Text([string]$s,[int]$x,[int]$y,[int]$w,[int]$h) { $l=New-Object Windows.Forms.Label; $l.Text=$s; $l.SetBounds($x,$y,$w,$h); return $l }
 function New-Button([string]$s,[int]$x,[int]$y,[int]$w,[int]$h) { $b=New-Object Windows.Forms.Button; $b.Text=$s; $b.SetBounds($x,$y,$w,$h); return $b }
 $form=New-Object Windows.Forms.Form
-$form.Text='NodeDistro Partition Manager | 0.4 Preview'; $form.StartPosition='CenterScreen'; $form.Size=New-Object Drawing.Size(1180,790); $form.MinimumSize=New-Object Drawing.Size(1030,680); $form.Font=New-Object Drawing.Font('Segoe UI',10); $form.BackColor=[Drawing.Color]::WhiteSmoke
+$form.Text='NodeDistro Partition Manager | 0.5 Preview'; $form.StartPosition='CenterScreen'; $form.Size=New-Object Drawing.Size(1180,790); $form.MinimumSize=New-Object Drawing.Size(1030,680); $form.Font=New-Object Drawing.Font('Segoe UI',10); $form.BackColor=[Drawing.Color]::WhiteSmoke
 $header=New-Object Windows.Forms.Panel; $header.Dock='Top'; $header.Height=72; $header.BackColor=[Drawing.Color]::FromArgb(21,33,54)
 $title=New-Text 'NodeDistro  /  Partition Manager' 18 10 900 32; $title.Font=New-Object Drawing.Font('Segoe UI',19,[Drawing.FontStyle]::Bold); $title.ForeColor=[Drawing.Color]::White; $header.Controls.Add($title)
 $subtitle=New-Text 'Storage management  |  Windows-native engine  |  Preview' 20 45 900 22; $subtitle.ForeColor=[Drawing.Color]::Gainsboro; $header.Controls.Add($subtitle)
