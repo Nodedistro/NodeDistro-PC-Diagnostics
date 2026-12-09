@@ -3,6 +3,12 @@ export function postgresStore(pool){
   const run=(sql,values)=>pool.query(sql,values);
   const first=async(sql,values)=>(await run(sql,values)).rows[0];
   return {
+    async takeRate(bucket,limit){
+      // Fixed one-minute buckets use database time and atomic upsert, shared across instances.
+      // Once a limit is reached the row is not incremented further.
+      const r=await run("INSERT INTO ndpc_sandbox.rate_limits(bucket,window_start,attempts) VALUES($1,(floor(extract(epoch FROM now())/60)*60)::bigint,1) ON CONFLICT(bucket,window_start) DO UPDATE SET attempts=ndpc_sandbox.rate_limits.attempts+1 WHERE ndpc_sandbox.rate_limits.attempts<$2 RETURNING attempts",[bucket,limit]);
+      return r.rowCount===1;
+    },
     async reserveOrder(o){
       await run("INSERT INTO ndpc_sandbox.orders(id,owner,plan,created,origin) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING",[o.id,o.owner,o.plan,o.created,o.origin]);
       return first("SELECT * FROM ndpc_sandbox.orders WHERE id=$1",[o.id]);

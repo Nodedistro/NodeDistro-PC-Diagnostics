@@ -22,7 +22,7 @@ test("disabled routes cannot start checkout",async()=>{
 test("configured routes require origin, access code and verified auth",async()=>{
  let calls=0;
  const auth={signIn:async()=>{calls++;return {owner,upstream:"better-auth.session_token=mock"}},verify:async()=>owner,signOut:async()=>true};
- const r=createRoutes({enabled:true,origin,stripe:async()=>{},store:{listOrders:async()=>[]},auth,sessionSecret:secret,accessCode:"test-access-code".repeat(2),webhookSecret:"whsec_mock"});
+ const r=createRoutes({enabled:true,origin,stripe:async()=>{},store:{listOrders:async()=>[],takeRate:async()=>true},auth,sessionSecret:secret,accessCode:"test-access-code".repeat(2),webhookSecret:"whsec_mock"});
  const login=(code,o=origin)=>r.fetch(new Request(origin+"/login",{method:"POST",headers:{Origin:o},body:new URLSearchParams({code,email:"test@example.invalid",password:"mock"})}));
  assert.equal((await login("wrong")).status,403);assert.equal((await login("test-access-code".repeat(2),"https://other.invalid")).status,403);assert.equal(calls,0);
  const res=await login("test-access-code".repeat(2));assert.equal(res.status,303);
@@ -30,4 +30,15 @@ test("configured routes require origin, access code and verified auth",async()=>
  assert.equal((await r.fetch(new Request(origin+"/",{headers:{Cookie:cookie}}))).status,200);
  auth.verify=async()=>null;
  assert.equal((await r.fetch(new Request(origin+"/",{headers:{Cookie:cookie}}))).status,401);
+});
+
+test("rate limit blocks login before provider call",async()=>{
+ let calls=0;
+ const auth={signIn:async()=>{calls++;return null}};
+ const r=createRoutes({enabled:true,origin,stripe:async()=>{},store:{takeRate:async()=>false},auth,sessionSecret:secret,accessCode:"test-access-code".repeat(2),webhookSecret:"whsec_mock"});
+ const response=await r.fetch(new Request(origin+"/login",{method:"POST",headers:{Origin:origin},body:new URLSearchParams({code:"test-access-code".repeat(2),email:"test@example.invalid",password:"mock"})}));
+ assert.equal(response.status,429);assert.equal(response.headers.get("retry-after"),"60");assert.equal(calls,0);
+});
+test("missing hosted secrets fail closed",()=>{
+ assert.throws(()=>createRoutes({enabled:true,origin,stripe:async()=>{},store:{takeRate:async()=>true},auth:{},webhookSecret:"whsec_mock"}));
 });

@@ -18,7 +18,7 @@ async function limitedText(req,max){
   return Buffer.concat(chunks).toString("utf8");
 }
 export function createRoutes({stripe,store,auth,origin,sessionSecret,accessCode,webhookSecret,enabled=false}){
-  if(enabled&&(!stripe||!store||!auth||!origin?.startsWith("https://")||sessionSecret?.length<32||accessCode?.length<24||same(sessionSecret,accessCode)||!webhookSecret?.startsWith("whsec_")))throw new Error("Incomplete staging configuration");
+  if(enabled&&(!stripe||!store||typeof store.takeRate!=="function"||!auth||!origin?.startsWith("https://")||typeof sessionSecret!=="string"||sessionSecret.length<32||typeof accessCode!=="string"||accessCode.length<24||same(sessionSecret,accessCode)||!webhookSecret?.startsWith("whsec_")))throw new Error("Incomplete staging configuration");
   return {async fetch(req){
     const u=new URL(req.url),path=u.pathname.replace(/\/$/,"")||"/";
     if(path==="/healthz"&&req.method==="GET")return json({environment:"sandbox",stage:enabled?"restricted-staging":"foundation",checkoutEnabled:enabled,productionPayments:false});
@@ -32,12 +32,14 @@ export function createRoutes({stripe,store,auth,origin,sessionSecret,accessCode,
         await store.recordEvent(event);return json({received:true});
       }
       if(req.method==="POST"&&path.startsWith("/api/test-license/")){
+        if(!await store.takeRate("license:global",120))return json({error:"Try again later"},429,{"Retry-After":"60"});
         if(req.headers.get("origin")||!req.headers.get("content-type")?.startsWith("application/json"))return json({error:"Invalid request"},403);
         const action=path.split("/").pop(),body=JSON.parse(await limitedText(req,4096));
         const result=await deviceAction(stripe,store,{key:body.key,device:body.device,action});return json(result,result.ok?200:403);
       }
       if(req.method==="POST"&&req.headers.get("origin")!==origin)return json({error:"Invalid request origin"},403);
       if(req.method==="POST"&&path==="/login"){
+        if(!await store.takeRate("login:global",20))return json({error:"Try again later"},429,{"Retry-After":"60"});
         const form=new URLSearchParams(await limitedText(req,8192));
         if(!same(form.get("code"),accessCode))return html("<p>Sign-in failed.</p>"+loginForm,403);
         const user=await auth.signIn(form.get("email"),form.get("password"));
@@ -52,6 +54,7 @@ export function createRoutes({stripe,store,auth,origin,sessionSecret,accessCode,
         try{await auth.signOut(local.upstream)}catch{}
         return redir("/",{"Set-Cookie":clearCookie()});
       }
+      if(!await store.takeRate("session:global",180))return json({error:"Try again later"},429,{"Retry-After":"60"});
       const owner=await auth.verify(local.upstream);
       if(!owner||owner!==local.owner)return html("<p>Session expired.</p>"+loginForm,401,{"Set-Cookie":clearCookie()});
       if(req.method==="GET"&&path==="/"){
@@ -59,11 +62,13 @@ export function createRoutes({stripe,store,auth,origin,sessionSecret,accessCode,
         return html('<form method="post" action="/logout"><button>Sign out</button></form>'+Object.entries(PLANS).map(([k,p])=>'<article><b>'+esc(p.edition+" "+p.term)+'</b><p>CAD '+(p.amount/100).toFixed(2)+'</p><form method="post" action="/checkout"><input type="hidden" name="plan" value="'+k+'"><input type="hidden" name="operation" value="'+randomBytes(16).toString("hex")+'"><button>Test checkout</button></form></article>').join("")+'<h2>My orders</h2>'+orders.map(o=>'<p><a href="/status/'+esc(o.id)+'">'+esc(o.plan)+'</a></p>').join(""));
       }
       if(req.method==="POST"&&path==="/checkout"){
+        if(!await store.takeRate("checkout:"+owner,6))return json({error:"Try again later"},429,{"Retry-After":"60"});
         const f=new URLSearchParams(await limitedText(req,4096));
         const url=await checkout(stripe,store,{owner,plan:f.get("plan"),operation:f.get("operation"),origin});
         return redir(url);
       }
       if(req.method==="GET"&&/^\/status\/[0-9a-f]{32}$/.test(path)){
+        if(!await store.takeRate("status:"+owner,20))return json({error:"Try again later"},429,{"Retry-After":"60"});
         const id=path.split("/").pop();
         if(!await store.getOwnedOrder(owner,id))return json({error:"Order not found"},404);
         const license=await issueLicense(stripe,store,owner,id,sessionSecret);
