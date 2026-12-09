@@ -6,6 +6,8 @@ class LicenseTest(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()
         self.old=server.DB
+        self.old_neon=server.NEON_URL
+        server.NEON_URL=""
         server.DB=Path(self.temp.name)/"test.sqlite3"
         server.init()
         self.client=server.app.test_client()
@@ -19,6 +21,7 @@ class LicenseTest(unittest.TestCase):
         self.key=server.issue_license(self.row)
     def tearDown(self):
         server.DB=self.old
+        server.NEON_URL=self.old_neon
         self.temp.cleanup()
     def call(self,action,device,key=None):
         return self.client.post("/api/test-license/"+action,json={"key":key or self.key,"device":device*64},base_url=server.BASE)

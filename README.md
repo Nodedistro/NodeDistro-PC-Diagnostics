@@ -18,3 +18,5 @@ Free CAD $0. Premium CAD $4.99/month, $39.99/year, $99.99 lifetime (1 PC planned
 Stripe test products and six prices are configured. A local-only test Checkout and billing portal harness is in billing/. Public checkout, production license activation and real tax collection remain disabled. See billing/README.md for prerequisites and limitations.
 
 Local sandbox license keys and activation are implemented in billing/server.py. Use the desktop edition screen to open local Checkout or activate/verify/deactivate a test license. Preview features are not gated. See billing/README.md.
+
+Neon sandbox persistence is supported using the server-only NDPC_SANDBOX_DATABASE_URL environment variable. Database schema `ndpc_sandbox` has been provisioned in the PC Diagnostics project. Local SQLite remains available for development; no automatic migration of local orders or production billing is enabled.

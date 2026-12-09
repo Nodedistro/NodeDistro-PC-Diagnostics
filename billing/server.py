@@ -2,6 +2,7 @@
 import json, os, secrets, sqlite3, time, hashlib, hmac, re
 from pathlib import Path
 from contextlib import contextmanager
+from urllib.parse import urlparse, parse_qs
 import stripe
 from flask import Flask, request, session, abort, redirect, render_template_string, url_for, jsonify
 
@@ -10,6 +11,7 @@ CAT = json.loads((ROOT / "catalog.json").read_text())
 PLANS = CAT["plans"]
 BASE = "http://127.0.0.1:8765"
 DB = ROOT / "sandbox.sqlite3"
+NEON_URL = os.environ.get("NDPC_SANDBOX_DATABASE_URL", "")
 KEY = os.environ.get("NDPC_STRIPE_TEST_KEY", "")
 SIGNING = os.environ.get("NDPC_SANDBOX_SESSION_SECRET", "")
 WEBHOOK = os.environ.get("NDPC_STRIPE_TEST_WEBHOOK_SECRET", "")
@@ -21,17 +23,60 @@ app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
 stripe.api_key = KEY
 stripe.max_network_retries = 2
 
+class PgConnection:
+    """Translate only the application's fixed parameterized SQL statements."""
+    def __init__(self, conn):
+        self.conn = conn
+
+    def execute(self, sql, params=()):
+        if sql.startswith("INSERT OR IGNORE INTO "):
+            sql = sql.replace("INSERT OR IGNORE INTO ", "INSERT INTO ", 1) + " ON CONFLICT DO NOTHING"
+        # All callers use fixed SQL strings; user input only travels as bound values.
+        return self.conn.execute(sql.replace("?", "%s"), params)
+
+def validate_neon_url():
+    u = urlparse(NEON_URL)
+    q = parse_qs(u.query)
+    if u.scheme not in ("postgres","postgresql") or not u.hostname or not u.hostname.endswith(".neon.tech") or u.path != "/neondb":
+        raise RuntimeError("Expected the dedicated Neon PostgreSQL database URL.")
+    if q.get("sslmode") not in (["require"],["verify-ca"],["verify-full"]):
+        raise RuntimeError("Neon TLS is required.")
+    # Do not permit URL-supplied options to replace the dedicated search path.
+    if any(k not in ("sslmode","channel_binding") for k in q):
+        raise RuntimeError("Unexpected Neon connection parameter.")
+
 @contextmanager
 def db():
+    if NEON_URL:
+        import psycopg
+        from psycopg.rows import dict_row
+        validate_neon_url()
+        with psycopg.connect(NEON_URL, connect_timeout=10, row_factory=dict_row,
+                             options="-c search_path=ndpc_sandbox,pg_catalog -c statement_timeout=15000") as conn:
+            yield PgConnection(conn)
+        return
     conn = sqlite3.connect(DB, timeout=15)
     conn.row_factory = sqlite3.Row
     try:
+        conn.execute("PRAGMA foreign_keys=ON")
         with conn:
             yield conn
     finally:
         conn.close()
 
+def lock_license(c,order_id):
+    if NEON_URL:
+        c.execute("SELECT order_id FROM licenses WHERE order_id=? FOR UPDATE",(order_id,)).fetchone()
+    else:
+        c.execute("BEGIN IMMEDIATE")
+
 def init():
+    if NEON_URL:
+        with db() as c:
+            # Schema is provisioned separately by the database administrator.
+            for table in ("orders","licenses","activations","events"):
+                c.execute("SELECT 1 FROM ndpc_sandbox."+table+" LIMIT 0")
+        return
     with db() as c:
         c.executescript("""
         CREATE TABLE IF NOT EXISTS orders(
@@ -216,9 +261,9 @@ def issue_license(row):
 def change_device(order_id,device,limit,action):
     # BEGIN IMMEDIATE serializes the count and insert even across concurrent requests.
     with db() as c:
-        c.execute("BEGIN IMMEDIATE")
+        lock_license(c,order_id)
         exists=c.execute("SELECT 1 FROM activations WHERE order_id=? AND device=?",(order_id,device)).fetchone()
-        count=c.execute("SELECT COUNT(*) FROM activations WHERE order_id=?",(order_id,)).fetchone()[0]
+        count=c.execute("SELECT COUNT(*) AS count FROM activations WHERE order_id=?",(order_id,)).fetchone()["count"]
         if action=="deactivate":
             c.execute("DELETE FROM activations WHERE order_id=? AND device=?",(order_id,device))
             return True,count-int(bool(exists))
@@ -258,6 +303,7 @@ def deactivate_all(order_id):
     require_csrf()
     row=get_order(order_id)
     with db() as c:
+        lock_license(c,row["id"])
         c.execute("DELETE FROM activations WHERE order_id=?",(row["id"],))
     return redirect(url_for("status",order_id=order_id))
 
@@ -268,7 +314,7 @@ def status(order_id):
         result,customer,valid=payment_state(row)
         key=issue_license(row) if valid else None
         with db() as c:
-            count=c.execute("SELECT COUNT(*) FROM activations WHERE order_id=?",(row["id"],)).fetchone()[0]
+            count=c.execute("SELECT COUNT(*) AS count FROM activations WHERE order_id=?",(row["id"],)).fetchone()["count"]
     except (stripe.StripeError,ValueError,AttributeError): return "Unable to verify Stripe status. No license granted.",502
     return render_template_string("""<h1>Sandbox payment status</h1><p>{{result}}</p><p>No production license granted.</p>{% if key %}<h2>Your test license</h2><p><code style="overflow-wrap:anywhere">{{key}}</code></p><p>Copy this key into the desktop Test license screen. Keep it private.</p><p>Activated devices: {{count}} / {{limit}}</p><form method="post" action="{{url_for('deactivate_all',order_id=oid)}}"><input type="hidden" name="csrf" value="{{csrf}}"><button>Deactivate all test devices</button></form>{% endif %}{% if customer %}<form method="post" action="{{url_for('portal',order_id=oid)}}"><input type="hidden" name="csrf" value="{{csrf}}"><button>Test billing portal</button></form>{% endif %}<p><a href="/">Back to plans</a></p>""",result=result,customer=customer,oid=order_id,csrf=csrf(),key=key,count=count,limit=PLANS[row["plan"]]["devices"])
 
@@ -300,4 +346,5 @@ def webhook():
 if __name__=="__main__":
     verify_account()
     init()
+    print("Sandbox storage: "+("Neon ndpc_sandbox" if NEON_URL else "local SQLite"))
     app.run(host="127.0.0.1",port=8765,debug=False,use_reloader=False)
