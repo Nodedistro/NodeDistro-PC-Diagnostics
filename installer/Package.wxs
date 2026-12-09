@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="NodeDistro PC Diagnostics" Manufacturer="NodeDistro" Version="0.4.1" UpgradeCode="F179F9D9-34BF-469C-AB36-71852AB75F81" Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer version is already installed."/>
+    <MediaTemplate EmbedCab="yes"/>
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="VendorFolder" Name="NodeDistro">
+        <Directory Id="INSTALLFOLDER" Name="PC Diagnostics">
+          <Component Id="MainExecutable" Guid="C1E655CA-9577-4E88-B0C9-56394A7BDC62">
+            <File Id="DiagnosticsExe" Source="$(var.ExePath)" KeyPath="yes">
+              <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="NodeDistro PC Diagnostics" Advertise="yes" WorkingDirectory="INSTALLFOLDER"/>
+            </File>
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder"/>
+    <Feature Id="Main" Title="NodeDistro PC Diagnostics" Level="1"><ComponentRef Id="MainExecutable"/></Feature>
+  </Package>
+</Wix>

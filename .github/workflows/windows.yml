@@ -1,0 +1,68 @@
+name: Windows EXE and MSI
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Parse scripts, compile launcher and build MSI
+        shell: powershell
+        run: ./build/Build.ps1
+      - name: Test MSI installation and removal (runner only)
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $msi=(Resolve-Path 'dist/NodeDistro-PC-Diagnostics-x64.msi').Path
+          $log=Join-Path $env:RUNNER_TEMP 'nodedistro-msi-install.log'
+          $p=Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart /l*v `"$log`"" -Wait -PassThru
+          if($p.ExitCode -ne 0){Get-Content $log -Tail 60;throw "MSI install failed: $($p.ExitCode)"}
+          $installed=Join-Path $env:ProgramFiles 'NodeDistro\PC Diagnostics\NodeDistro-PC-Diagnostics-x64.exe'
+          if(-not (Test-Path $installed)){throw 'Installed executable not found'}
+          $p=Start-Process $installed -ArgumentList '--self-test' -Wait -PassThru
+          if($p.ExitCode -ne 0){throw 'Installed executable resource test failed'}
+          $p=Start-Process msiexec.exe -ArgumentList "/x `"$msi`" /qn /norestart" -Wait -PassThru
+          if($p.ExitCode -ne 0){throw "MSI uninstall failed: $($p.ExitCode)"}
+          if(Test-Path $installed){throw 'Uninstall left executable behind'}
+      - name: Upload Windows packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: NodeDistro-PC-Diagnostics-Windows-x64
+          path: |
+            dist/NodeDistro-PC-Diagnostics-x64.exe
+            dist/NodeDistro-PC-Diagnostics-x64.msi
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+      - name: Upload website
+        uses: actions/upload-artifact@v4
+        with:
+          name: NodeDistro-PC-Diagnostics-Website
+          path: docs/
+          if-no-files-found: error
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: NodeDistro-PC-Diagnostics-Windows-x64
+          path: dist
+      - name: Publish preview release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --prerelease --title "NodeDistro PC Diagnostics $GITHUB_REF_NAME Preview" --notes "Unsigned preview. Packaging checks only; partition operations require isolated VM testing and backups."
