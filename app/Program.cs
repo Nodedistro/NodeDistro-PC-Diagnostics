@@ -17,8 +17,8 @@ using System.Web.Script.Serialization;
 [assembly: AssemblyTitle("NodeDistro PC Diagnostics")]
 [assembly: AssemblyCompany("NodeDistro")]
 [assembly: AssemblyProduct("NodeDistro PC Diagnostics")]
-[assembly: AssemblyVersion("0.8.1.0")]
-[assembly: AssemblyFileVersion("0.8.1.0")]
+[assembly: AssemblyVersion("0.8.2.0")]
+[assembly: AssemblyFileVersion("0.8.2.0")]
 
 internal static class Program {
     [STAThread] static int Main(string[] args) {
@@ -48,7 +48,7 @@ internal sealed class MainWindow : Form {
     string updateText="Not checked yet.";
     readonly Dictionary<string,double> peaks=new Dictionary<string,double>();
     public MainWindow(){
-        Text="NodeDistro PC Diagnostics | 0.8.1 Preview";StartPosition=FormStartPosition.CenterScreen;Size=new Size(1160,780);MinimumSize=new Size(930,590);Font=new Font("Segoe UI",10);
+        Text="NodeDistro PC Diagnostics | 0.8.2 Preview";StartPosition=FormStartPosition.CenterScreen;Size=new Size(1160,780);MinimumSize=new Size(930,590);Font=new Font("Segoe UI",10);
         nav.Dock=DockStyle.Left;nav.Width=238;nav.FlowDirection=FlowDirection.TopDown;nav.WrapContents=false;nav.AutoScroll=true;nav.Padding=new Padding(12);nav.BackColor=Color.FromArgb(21,33,54);
         nav.Controls.Add(new Label{Text="NODEDISTRO\r\nPC DIAGNOSTICS",ForeColor=Color.White,Font=new Font("Segoe UI",17,FontStyle.Bold),Width=205,Height=78});
         var main=new Panel{Dock=DockStyle.Fill,Padding=new Padding(18),BackColor=Color.FromArgb(240,244,249)};
@@ -170,12 +170,12 @@ internal sealed class MainWindow : Form {
             Page("USB media creation","Copying and verifying files...");Work(()=>UsbMedia.CopyWindows(src,dst),view);
         }
     }
-    void Updates(){Page("Application updates","Installed 0.8.1\r\n"+updateText+"\r\nUnsigned packages require manual review and installation.");Button("Check now",()=>CheckUpdates(true));Button("Official releases",()=>Open(Release));}
+    void Updates(){Page("Application updates","Installed 0.8.2\r\n"+updateText+"\r\nUnsigned packages require manual review and installation.");Button("Check now",()=>CheckUpdates(true));Button("Official releases",()=>Open(Release));}
     async void CheckUpdates(bool explicitCheck){
-        try{string result=await Task.Run(()=>{var req=(HttpWebRequest)WebRequest.Create(Website+"version.json");req.Timeout=5000;req.ReadWriteTimeout=5000;req.AllowAutoRedirect=false;using(var res=req.GetResponse())using(var reader=new StreamReader(res.GetResponseStream())){char[] b=new char[4097];int n=reader.ReadBlock(b,0,b.Length);if(n>4096)throw new InvalidDataException();var data=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(new string(b,0,n));Version v;if(!Version.TryParse(Convert.ToString(data["version"]),out v))throw new InvalidDataException();return v>new Version(0,8,1)?"New preview available: "+v:"Published version: "+v;}});updateText=result;}catch{updateText="Update check unavailable. Review official releases manually.";}
-        if(IsDisposed)return;if(heading.Text=="Application updates")output.Text="Installed 0.8.1\r\n"+updateText+"\r\nNo unattended installation of unsigned previews.";else if(updateText.StartsWith("New preview")&&!busy)status.Text=updateText;
+        try{string result=await Task.Run(()=>{var req=(HttpWebRequest)WebRequest.Create(Website+"version.json");req.Timeout=5000;req.ReadWriteTimeout=5000;req.AllowAutoRedirect=false;using(var res=req.GetResponse())using(var reader=new StreamReader(res.GetResponseStream())){char[] b=new char[4097];int n=reader.ReadBlock(b,0,b.Length);if(n>4096)throw new InvalidDataException();var data=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(new string(b,0,n));Version v;if(!Version.TryParse(Convert.ToString(data["version"]),out v))throw new InvalidDataException();return v>new Version(0,8,2)?"New preview available: "+v:"Published version: "+v;}});updateText=result;}catch{updateText="Update check unavailable. Review official releases manually.";}
+        if(IsDisposed)return;if(heading.Text=="Application updates")output.Text="Installed 0.8.2\r\n"+updateText+"\r\nNo unattended installation of unsigned previews.";else if(updateText.StartsWith("New preview")&&!busy)status.Text=updateText;
     }
-    void Editions(){Page("NodeDistro editions",Resource("Editions.json")+"\r\nApproved CAD pricing. All preview tools remain unlocked. Checkout and paid activation are not available yet.");Button("Compare editions",()=>Open(Website+"#editions"));Button("Inventory CSV",ExportInventory);}
+    void Editions(){Page("NodeDistro editions",Resource("Editions.json")+"\r\nSandbox catalog configured. All preview tools remain unlocked. Public purchases and license activation are disabled.");Button("Compare editions",()=>Open(Website+"#editions"));Button("Local sandbox billing",()=>Open("http://127.0.0.1:8765/"));Button("Inventory CSV",ExportInventory);}
     static string Resource(string name){using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream(name))using(var r=new StreamReader(s))return r.ReadToEnd();}
     void ExportInventory(){using(var d=new SaveFileDialog{Filter="CSV (*.csv)|*.csv",FileName="NodeDistro-Inventory.csv"}){if(d.ShowDialog(this)!=DialogResult.OK)return;var s=new StringBuilder("Category,Item,Value\r\n");foreach(var row in Query(Cim,"SELECT Name,NumberOfLogicalProcessors FROM Win32_Processor")){s.AppendLine("CPU,Model,"+Csv(Str(row,"Name")));s.AppendLine("CPU,Logical processors,"+Csv(Str(row,"NumberOfLogicalProcessors")));row.Dispose();}foreach(var row in Query(Storage,"SELECT FriendlyName,Size,HealthStatus FROM MSFT_Disk")){s.AppendLine("Disk,Model,"+Csv(Str(row,"FriendlyName")));s.AppendLine("Disk,Size bytes,"+Csv(Str(row,"Size")));s.AppendLine("Disk,Health status,"+Csv(Str(row,"HealthStatus")));row.Dispose();}File.WriteAllText(d.FileName,s.ToString(),Encoding.UTF8);status.Text="Local inventory saved.";}}
     static string Csv(string s){if(s.TrimStart().Length>0&&"=+-@".Contains(s.TrimStart()[0]))s="'"+s;return "\""+s.Replace("\"","\"\"")+"\"";}

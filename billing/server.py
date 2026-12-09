@@ -1,0 +1,205 @@
+"""Local-only Stripe sandbox checkout. Never grants production licenses."""
+import json, os, secrets, sqlite3, time
+from pathlib import Path
+from contextlib import contextmanager
+import stripe
+from flask import Flask, request, session, abort, redirect, render_template_string, url_for
+
+ROOT = Path(__file__).resolve().parent
+CAT = json.loads((ROOT / "catalog.json").read_text())
+PLANS = CAT["plans"]
+BASE = "http://127.0.0.1:8765"
+DB = ROOT / "sandbox.sqlite3"
+KEY = os.environ.get("NDPC_STRIPE_TEST_KEY", "")
+SIGNING = os.environ.get("NDPC_SANDBOX_SESSION_SECRET", "")
+WEBHOOK = os.environ.get("NDPC_STRIPE_TEST_WEBHOOK_SECRET", "")
+TEST_CODE = os.environ.get("NDPC_SANDBOX_ACCESS_CODE", "")
+app = Flask(__name__)
+app.secret_key = SIGNING or secrets.token_hex(32)
+app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
+                  MAX_CONTENT_LENGTH=1024*1024, TRUSTED_HOSTS=["127.0.0.1"])
+stripe.api_key = KEY
+stripe.max_network_retries = 2
+
+@contextmanager
+def db():
+    conn = sqlite3.connect(DB, timeout=15)
+    conn.row_factory = sqlite3.Row
+    try:
+        with conn:
+            yield conn
+    finally:
+        conn.close()
+
+def init():
+    with db() as c:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS orders(
+          id TEXT PRIMARY KEY, owner TEXT NOT NULL, plan TEXT NOT NULL,
+          created INTEGER NOT NULL, stripe_session TEXT UNIQUE,
+          checkout_url TEXT);
+        CREATE TABLE IF NOT EXISTS events(
+          id TEXT PRIMARY KEY, type TEXT NOT NULL, received INTEGER NOT NULL);
+        """)
+
+def verify_account():
+    if not KEY.startswith("sk_test_") or not WEBHOOK.startswith("whsec_"):
+        raise RuntimeError("A test API key and sandbox webhook signing secret are required.")
+    if len(SIGNING)<32 or len(TEST_CODE)<16:
+        raise RuntimeError("Configure distinct random local session and access secrets.")
+    if stripe.Account.retrieve().id != CAT["account"]:
+        raise RuntimeError("Wrong Stripe sandbox account.")
+    for plan in PLANS.values():
+        p = stripe.Price.retrieve(plan["price"])
+        recurring = p.recurring
+        expected = {"monthly":"month","yearly":"year"}.get(plan["term"])
+        if (p.livemode or not p.active or p.currency != "cad" or
+            p.unit_amount != plan["amount"] or p.product != "ndpc_"+plan["edition"] or
+            p.tax_behavior != "exclusive" or
+            (expected and (not recurring or recurring.interval != expected or recurring.interval_count != 1)) or
+            (not expected and recurring)):
+            raise RuntimeError("Sandbox price mismatch.")
+
+@app.before_request
+def local_only():
+    if request.remote_addr != "127.0.0.1":
+        abort(403)
+
+def csrf():
+    if not session.get("csrf"):
+        session["csrf"] = secrets.token_urlsafe(32)
+    return session["csrf"]
+
+def require_csrf():
+    if not secrets.compare_digest(request.form.get("csrf",""),session.get("csrf","!")):
+        abort(403)
+    if request.headers.get("Origin") not in (None, BASE):
+        abort(403)
+
+def owner():
+    if not session.get("owner"):
+        abort(403)
+    return session["owner"]
+
+def get_order(order_id):
+    with db() as c:
+        row=c.execute("SELECT * FROM orders WHERE id=? AND owner=?",(order_id,owner())).fetchone()
+    if not row: abort(404)
+    return row
+
+PAGE="""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>NodeDistro sandbox billing</title>
+<style>body{font:16px system-ui;background:#101b2e;color:#eaf1ff;max-width:900px;margin:40px auto;padding:20px}a{color:#a8ccff}button{padding:10px;background:#a8ccff;color:#102034;border:0;border-radius:6px}article{padding:15px;margin:12px 0;border:1px solid #536985;border-radius:8px}input{padding:8px}small{color:#bdcce0}</style>
+<h1>NodeDistro PC Diagnostics</h1><p><strong>LOCAL SANDBOX — TEST DATA ONLY</strong></p>
+<p>No real purchases, customer licenses or tax collection. All desktop preview tools remain unlocked.</p>
+{% if not signed %}
+<form method="post" action="/login"><input type="hidden" name="csrf" value="{{ csrf }}"><label>Local test access code <input type="password" name="code" required></label> <button>Sign in to test</button></form>
+{% else %}
+{% for key,p in plans.items() %}<article><strong>{{p.edition|title}} — {{p.term|title}}</strong><p>CAD {{'%.2f'|format(p.amount/100)}} · {{p.devices}} planned PC activation(s)</p><form method="post" action="/checkout"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="plan" value="{{key}}"><input type="hidden" name="operation" value="{{operations[key]}}"><button>Test checkout</button></form></article>{% endfor %}
+<h2>My sandbox orders</h2>{% for o in orders %}<p><a href="{{url_for('status',order_id=o.id)}}">{{o.plan}} — check current Stripe status</a></p>{% else %}<p>No sandbox orders.</p>{% endfor %}
+{% endif %}</html>"""
+
+@app.get("/")
+def home():
+    signed=bool(session.get("owner"))
+    orders=[]
+    if signed:
+        with db() as c:
+            orders=c.execute("SELECT * FROM orders WHERE owner=? ORDER BY created DESC",(owner(),)).fetchall()
+    return render_template_string(PAGE,signed=signed,csrf=csrf(),plans=PLANS,orders=orders,
+                                  operations={k:secrets.token_hex(16) for k in PLANS})
+
+@app.post("/login")
+def login():
+    require_csrf()
+    if not TEST_CODE or not secrets.compare_digest(request.form.get("code",""),TEST_CODE): abort(403)
+    if not session.get("owner"): session["owner"]=secrets.token_hex(32)
+    return redirect("/")
+
+@app.post("/checkout")
+def checkout():
+    require_csrf()
+    who=owner()
+    plan_id=request.form.get("plan","")
+    op=request.form.get("operation","")
+    if plan_id not in PLANS or len(op)!=32 or any(x not in "0123456789abcdef" for x in op): abort(400)
+    p=PLANS[plan_id]
+    with db() as c:
+        c.execute("INSERT OR IGNORE INTO orders(id,owner,plan,created) VALUES(?,?,?,?)",(op,who,plan_id,int(time.time())))
+        row=c.execute("SELECT * FROM orders WHERE id=?",(op,)).fetchone()
+        if row["owner"]!=who or row["plan"]!=plan_id: abort(409)
+    if row["checkout_url"]: return redirect(row["checkout_url"],303)
+    if time.time()-row["created"]>3600: abort(409,"Expired test request; return to the plan page.")
+    params=dict(mode=p["mode"],line_items=[{"price":p["price"],"quantity":1}],
+        success_url=BASE+"/status/"+op,cancel_url=BASE+"/status/"+op,
+        client_reference_id=op,metadata={"ndpc_order":op,"environment":"sandbox"},
+        automatic_tax={"enabled":False})
+    if p["mode"]=="payment": params["customer_creation"]="always"
+    try:
+        result=stripe.checkout.Session.create(**params,idempotency_key="ndpc-"+op)
+        if result.livemode or not result.url or not result.url.startswith("https://checkout.stripe.com/"): abort(502)
+        with db() as c:
+            c.execute("UPDATE orders SET stripe_session=?, checkout_url=? WHERE id=? AND (stripe_session IS NULL OR stripe_session=?)",(result.id,result.url,op,result.id))
+        return redirect(result.url,303)
+    except stripe.StripeError:
+        return "Sandbox checkout unavailable; repeat the same request to retry safely.",502
+
+def read_status(row):
+    if not row["stripe_session"]: return "Not started",None
+    p=PLANS[row["plan"]]
+    s=stripe.checkout.Session.retrieve(row["stripe_session"])
+    if s.livemode or s.client_reference_id!=row["id"] or s.mode!=p["mode"] or s.currency!="cad":
+        raise ValueError("Session mismatch")
+    items=stripe.checkout.Session.list_line_items(s.id,limit=10)
+    if items.has_more or len(items.data)!=1 or items.data[0].price.id!=p["price"] or items.data[0].quantity!=1 or s.amount_total!=p["amount"]:
+        raise ValueError("Price mismatch")
+    if s.status!="complete" or s.payment_status!="paid":
+        return "Checkout: "+str(s.status)+" / payment: "+str(s.payment_status),None
+    if p["mode"]=="subscription":
+        sub=stripe.Subscription.retrieve(s.subscription)
+        if sub.livemode or sub.customer!=s.customer or len(sub["items"].data)!=1 or sub["items"].data[0].price.id!=p["price"]:
+            raise ValueError("Subscription mismatch")
+        return "Stripe subscription status: "+str(sub.status)+(" (cancels at period end)" if sub.cancel_at_period_end else ""),s.customer
+    intent=stripe.PaymentIntent.retrieve(s.payment_intent)
+    if intent.livemode or intent.currency!="cad" or intent.amount_received!=p["amount"] or intent.status!="succeeded":
+        return "Lifetime payment not confirmed",None
+    charge=stripe.Charge.retrieve(intent.latest_charge)
+    if charge.refunded or charge.amount_refunded or charge.disputed:
+        return "Lifetime payment refunded or disputed",s.customer
+    return "Sandbox lifetime payment confirmed",s.customer
+
+@app.get("/status/<order_id>")
+def status(order_id):
+    row=get_order(order_id)
+    try: result,customer=read_status(row)
+    except (stripe.StripeError,ValueError): return "Unable to verify Stripe status. No license granted.",502
+    return render_template_string("""<h1>Sandbox payment status</h1><p>{{result}}</p><p>No production license granted.</p>{% if customer %}<form method="post" action="{{url_for('portal',order_id=oid)}}"><input type="hidden" name="csrf" value="{{csrf}}"><button>Test billing portal</button></form>{% endif %}<p><a href="/">Back to plans</a></p>""",result=result,customer=customer,oid=order_id,csrf=csrf())
+
+@app.post("/portal/<order_id>")
+def portal(order_id):
+    require_csrf()
+    row=get_order(order_id)
+    try:
+        _,customer=read_status(row)
+        if not customer: abort(409)
+        result=stripe.billing_portal.Session.create(customer=customer,return_url=BASE+"/status/"+order_id)
+        if not result.url.startswith("https://billing.stripe.com/"): abort(502)
+        return redirect(result.url,303)
+    except (stripe.StripeError,ValueError):
+        return "Sandbox portal unavailable. Configure it in the test dashboard.",502
+
+@app.post("/webhook")
+def webhook():
+    # Audit only: current Stripe objects are used for status. Never issue licenses here.
+    try:
+        event=stripe.Webhook.construct_event(request.get_data(),request.headers.get("Stripe-Signature",""),WEBHOOK)
+    except (ValueError,stripe.SignatureVerificationError): return "",400
+    if event.livemode: return "",400
+    if event.type not in {"checkout.session.completed","checkout.session.async_payment_succeeded","checkout.session.async_payment_failed","invoice.paid","invoice.payment_failed","customer.subscription.updated","customer.subscription.deleted","charge.refunded","charge.dispute.created"}: return "",200
+    with db() as c:
+        c.execute("INSERT OR IGNORE INTO events(id,type,received) VALUES(?,?,?)",(event.id,event.type,int(time.time())))
+    return "",200
+
+if __name__=="__main__":
+    verify_account()
+    init()
+    app.run(host="127.0.0.1",port=8765,debug=False,use_reloader=False)

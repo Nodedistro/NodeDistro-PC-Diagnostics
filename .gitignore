@@ -2,3 +2,8 @@ dist/
 .build-tools/
 *.wixpdb
 *.log
+
+/billing/sandbox.sqlite3*
+/billing/.env*
+/billing/__pycache__/
+/billing/.venv/
