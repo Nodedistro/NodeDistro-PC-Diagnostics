@@ -1,5 +1,5 @@
 # Advanced preview tools. Loaded into the diagnostics UI.
-$script:ndVersion=[version]'0.6.0'
+$script:ndVersion=[version]'0.7.0'
 $script:ndReleaseUrl='https://github.com/Nodedistro/NodeDistro-PC-Diagnostics/releases'
 $script:ndVersionUrl='https://nodedistro.github.io/NodeDistro-PC-Diagnostics/version.json'
 $script:ndUpdateText='Not checked yet.'

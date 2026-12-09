@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "previewAccess": "all",
+  "editions": [
+    {
+      "id": "free",
+      "name": "Free",
+      "audience": "Personal use",
+      "price": "$0",
+      "availability": "Preview available",
+      "features": [
+        "PC hardware inventory",
+        "Storage health and basic partition management",
+        "Windows repair center",
+        "Local diagnostic reports",
+        "Update notifications",
+        "USB media creator"
+      ]
+    },
+    {
+      "id": "premium",
+      "name": "Premium",
+      "audience": "Advanced personal maintenance",
+      "price": "Pricing to be announced",
+      "availability": "Planned paid edition",
+      "features": [
+        "Everything in Free",
+        "CPU and WebGL 2 benchmarks",
+        "Live temperatures with supported sensors",
+        "Verified raw-image cloning",
+        "GPT image inspection and repair copy",
+        "Advanced recovery workspace"
+      ]
+    },
+    {
+      "id": "business",
+      "name": "Business",
+      "audience": "IT teams and repair technicians",
+      "price": "Pricing to be announced",
+      "availability": "Planned commercial edition",
+      "features": [
+        "Everything in Premium",
+        "Local inventory CSV export (preview)",
+        "Commercial-use licensing (planned)",
+        "Multi-device activation (planned)",
+        "Centralized device inventory (planned)",
+        "Deployment and support options (planned)"
+      ]
+    }
+  ]
+}
