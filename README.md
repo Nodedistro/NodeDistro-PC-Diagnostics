@@ -22,3 +22,5 @@ Local sandbox license keys and activation are implemented in billing/server.py. 
 Neon sandbox persistence is supported using the server-only NDPC_SANDBOX_DATABASE_URL environment variable. Database schema `ndpc_sandbox` has been provisioned in the PC Diagnostics project. Local SQLite remains available for development; no automatic migration of local orders or production billing is enabled.
 
 For authorized sandbox operators on Windows, `billing/Start-Sandbox.cmd` starts guided test setup with private credential prompts and a dedicated Neon role. See billing/README.md.
+
+Sandbox regression tests cover mocked Checkout, subscription changes, refund/dispute checks, ownership isolation and concurrent activation limits. No real purchases are used.

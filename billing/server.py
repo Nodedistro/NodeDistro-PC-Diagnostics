@@ -98,7 +98,7 @@ def init():
 def verify_account():
     if not KEY.startswith("sk_test_") or not WEBHOOK.startswith("whsec_"):
         raise RuntimeError("A test API key and sandbox webhook signing secret are required.")
-    if len(SIGNING)<32 or len(TEST_CODE)<16:
+    if len(SIGNING)<32 or len(TEST_CODE)<16 or secrets.compare_digest(SIGNING,TEST_CODE):
         raise RuntimeError("Configure distinct random local session and access secrets.")
     if stripe.Account.retrieve().id != CAT["account"]:
         raise RuntimeError("Wrong Stripe sandbox account.")
@@ -117,6 +117,14 @@ def verify_account():
 def local_only():
     if request.remote_addr != "127.0.0.1":
         abort(403)
+
+@app.after_request
+def private_response(response):
+    response.headers["Cache-Control"]="no-store"
+    response.headers["Referrer-Policy"]="no-referrer"
+    response.headers["X-Content-Type-Options"]="nosniff"
+    response.headers["X-Frame-Options"]="DENY"
+    return response
 
 def csrf():
     if not session.get("csrf"):
@@ -189,9 +197,10 @@ def checkout():
     if p["mode"]=="payment": params["customer_creation"]="always"
     try:
         result=stripe.checkout.Session.create(**params,idempotency_key="ndpc-"+op)
-        if result.livemode or not result.url or not result.url.startswith("https://checkout.stripe.com/"): abort(502)
+        if result.livemode or not result.id.startswith("cs_test_") or not result.url or not result.url.startswith("https://checkout.stripe.com/"): abort(502)
         with db() as c:
-            c.execute("UPDATE orders SET stripe_session=?, checkout_url=? WHERE id=? AND (stripe_session IS NULL OR stripe_session=?)",(result.id,result.url,op,result.id))
+            saved=c.execute("UPDATE orders SET stripe_session=?, checkout_url=? WHERE id=? AND (stripe_session IS NULL OR stripe_session=?)",(result.id,result.url,op,result.id))
+            if saved.rowcount!=1: abort(409)
         return redirect(result.url,303)
     except stripe.StripeError:
         return "Sandbox checkout unavailable; repeat the same request to retry safely.",502
@@ -204,7 +213,7 @@ def payment_state(row):
     if not row["stripe_session"]: return "Not started",None,False
     p=PLANS[row["plan"]]
     s=stripe.checkout.Session.retrieve(row["stripe_session"])
-    if s.livemode or s.client_reference_id!=row["id"] or s.mode!=p["mode"] or s.currency!="cad":
+    if s.livemode or s.id!=row["stripe_session"] or s.client_reference_id!=row["id"] or s.mode!=p["mode"] or s.currency!="cad":
         raise ValueError("Session mismatch")
     items=stripe.checkout.Session.list_line_items(s.id,limit=10)
     if items.has_more or len(items.data)!=1 or items.data[0].price.id!=p["price"] or items.data[0].quantity!=1 or s.amount_total!=p["amount"]:
@@ -213,7 +222,7 @@ def payment_state(row):
         return "Checkout: "+str(s.status)+" / payment: "+str(s.payment_status),None,False
     if p["mode"]=="subscription":
         sub=stripe.Subscription.retrieve(s.subscription)
-        if sub.livemode or sub.customer!=s.customer or len(sub["items"].data)!=1 or sub["items"].data[0].price.id!=p["price"]:
+        if sub.livemode or sub.id!=s.subscription or sub.customer!=s.customer or len(sub["items"].data)!=1 or sub["items"].data[0].price.id!=p["price"]:
             raise ValueError("Subscription mismatch")
         if sub["items"].data[0].quantity!=1:
             raise ValueError("Subscription quantity mismatch")
@@ -221,7 +230,7 @@ def payment_state(row):
         if sub.status!="active" or not sub.latest_invoice:
             return result,s.customer,False
         invoice=stripe.Invoice.retrieve(sub.latest_invoice)
-        if invoice.livemode or invoice.customer!=s.customer or invoice.currency!="cad" or invoice.status!="paid" or invoice.amount_paid!=p["amount"]:
+        if invoice.livemode or invoice.id!=sub.latest_invoice or invoice.customer!=s.customer or invoice.currency!="cad" or invoice.status!="paid" or invoice.amount_paid!=p["amount"]:
             return result+"; latest invoice not confirmed",s.customer,False
         # Support the legacy single PaymentIntent field and newer InvoicePayment objects.
         pi=invoice.get("payment_intent")
@@ -238,11 +247,11 @@ def payment_state(row):
 def confirmed_charge(pi,amount,customer):
     if not pi: return False
     intent=stripe.PaymentIntent.retrieve(pi)
-    if (intent.livemode or intent.currency!="cad" or intent.customer!=customer or
+    if (intent.livemode or intent.id!=pi or intent.currency!="cad" or intent.customer!=customer or
         intent.amount_received!=amount or intent.status!="succeeded" or not intent.latest_charge):
         return False
     charge=stripe.Charge.retrieve(intent.latest_charge)
-    return not charge.livemode and charge.paid and not charge.refunded and not charge.amount_refunded and not charge.disputed
+    return charge.id==intent.latest_charge and charge.payment_intent==pi and charge.customer==customer and charge.currency=="cad" and charge.amount==amount and not charge.livemode and charge.paid and not charge.refunded and not charge.amount_refunded and not charge.disputed
 
 def license_key(order_id):
     # Stable random-looking test key; only its digest is stored. Requires persistent session secret.
