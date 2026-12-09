@@ -37,8 +37,8 @@ class PgConnection:
 def validate_neon_url():
     u = urlparse(NEON_URL)
     q = parse_qs(u.query)
-    if u.scheme not in ("postgres","postgresql") or not u.hostname or not u.hostname.endswith(".neon.tech") or u.path != "/neondb":
-        raise RuntimeError("Expected the dedicated Neon PostgreSQL database URL.")
+    if (u.scheme not in ("postgres","postgresql") or u.hostname not in ("ep-delicate-snow-be8vl4oq.c-9.us-east-2.aws.neon.tech","ep-delicate-snow-be8vl4oq-pooler.c-9.us-east-2.aws.neon.tech") or u.path != "/neondb" or u.username != "ndpc_sandbox_app" or not u.password or u.port not in (None,5432) or u.fragment):
+        raise RuntimeError("Expected the dedicated PC Diagnostics Neon endpoint and ndpc_sandbox_app role.")
     if q.get("sslmode") not in (["require"],["verify-ca"],["verify-full"]):
         raise RuntimeError("Neon TLS is required.")
     # Do not permit URL-supplied options to replace the dedicated search path.
@@ -73,6 +73,9 @@ def lock_license(c,order_id):
 def init():
     if NEON_URL:
         with db() as c:
+            role=c.execute("SELECT current_user AS role, has_schema_privilege(current_user, 'neon_auth', 'USAGE') AS auth_access").fetchone()
+            if role["role"] != "ndpc_sandbox_app" or role["auth_access"]:
+                raise RuntimeError("Restricted Neon billing role is required.")
             # Schema is provisioned separately by the database administrator.
             for table in ("orders","licenses","activations","events"):
                 c.execute("SELECT 1 FROM ndpc_sandbox."+table+" LIMIT 0")
