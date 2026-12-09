@@ -16,24 +16,15 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      - name: Parse scripts, compile launcher and build MSI
-        shell: powershell
-        run: ./build/Build.ps1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile native C# and build MSI
+        shell: cmd
+        run: python build\build.py
       - name: Test MSI installation and removal (runner only)
-        shell: powershell
-        run: |
-          $ErrorActionPreference='Stop'
-          $msi=(Resolve-Path 'dist/NodeDistro-PC-Diagnostics-x64.msi').Path
-          $log=Join-Path $env:RUNNER_TEMP 'nodedistro-msi-install.log'
-          $p=Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart /l*v `"$log`"" -Wait -PassThru
-          if($p.ExitCode -ne 0){Get-Content $log -Tail 60;throw "MSI install failed: $($p.ExitCode)"}
-          $installed=Join-Path $env:ProgramFiles 'NodeDistro\PC Diagnostics\NodeDistro-PC-Diagnostics-x64.exe'
-          if(-not (Test-Path $installed)){throw 'Installed executable not found'}
-          $p=Start-Process $installed -ArgumentList '--self-test' -Wait -PassThru
-          if($p.ExitCode -ne 0){throw 'Installed executable resource test failed'}
-          $p=Start-Process msiexec.exe -ArgumentList "/x `"$msi`" /qn /norestart" -Wait -PassThru
-          if($p.ExitCode -ne 0){throw "MSI uninstall failed: $($p.ExitCode)"}
-          if(Test-Path $installed){throw 'Uninstall left executable behind'}
+        shell: cmd
+        run: python build\test_install.py
       - name: Upload Windows packages
         uses: actions/upload-artifact@v4
         with:
@@ -83,7 +74,7 @@ jobs:
           package = ET.parse("installer/Package.wxs").find("{http://wixtoolset.org/schemas/v4/wxs}Package")
           version = package.attrib["Version"]
           assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version), "Invalid MSI version"
-          source = Path("installer/Launcher.cs").read_text()
+          source = Path("app/Program.cs").read_text()
           for field in ("AssemblyVersion", "AssemblyFileVersion"):
               assert f'{field}("{version}.0")' in source, f"{field} mismatch"
           manifest = ET.parse("installer/app.manifest").find("{urn:schemas-microsoft-com:asm.v1}assemblyIdentity")
@@ -118,7 +109,7 @@ jobs:
           gh release create "$tag" dist/NodeDistro-PC-Diagnostics-x64.exe dist/NodeDistro-PC-Diagnostics-x64.msi dist/SHA256SUMS.txt \
             --target "$GITHUB_SHA" --prerelease \
             --title "NodeDistro PC Diagnostics $tag Preview" \
-            --notes "Unsigned preview. Packaging and installation checks passed. Disk-changing operations still require isolated VM validation and verified backups. Private repository access required."
+            --notes "Unsigned preview. Native C# packaging and installation checks passed. Disk-changing operations still require isolated VM validation and verified backups. Private repository access required."
       - name: Refresh published version on website
         env:
           GH_TOKEN: ${{ github.token }}
