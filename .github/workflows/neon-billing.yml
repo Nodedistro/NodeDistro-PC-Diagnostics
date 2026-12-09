@@ -1,0 +1,19 @@
+name: Neon Functions billing tests
+on:
+  push:
+    paths: ['billing/neon-function/**', '.github/workflows/neon-billing.yml']
+  pull_request:
+    paths: ['billing/neon-function/**', '.github/workflows/neon-billing.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node billing/neon-function/test.mjs
+      - run: node --test billing/neon-function/core.test.mjs
