@@ -24,3 +24,5 @@ Neon sandbox persistence is supported using the server-only NDPC_SANDBOX_DATABAS
 For authorized sandbox operators on Windows, `billing/Start-Sandbox.cmd` starts guided test setup with private credential prompts and a dedicated Neon role. See billing/README.md.
 
 Sandbox regression tests cover mocked Checkout, subscription changes, refund/dispute checks, ownership isolation and concurrent activation limits. No real purchases are used.
+
+Guided sandbox startup now requires an existing verified Neon Auth account and a local access code, with upstream session checks and account-scoped test orders. This is local development only; real endpoint and checkout testing remain pending.

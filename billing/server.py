@@ -16,6 +16,8 @@ KEY = os.environ.get("NDPC_STRIPE_TEST_KEY", "")
 SIGNING = os.environ.get("NDPC_SANDBOX_SESSION_SECRET", "")
 WEBHOOK = os.environ.get("NDPC_STRIPE_TEST_WEBHOOK_SECRET", "")
 TEST_CODE = os.environ.get("NDPC_SANDBOX_ACCESS_CODE", "")
+AUTH_REQUIRED = os.environ.get("NDPC_NEON_AUTH_REQUIRED", "0") == "1"
+import neon_identity
 app = Flask(__name__)
 app.secret_key = SIGNING or secrets.token_hex(32)
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
@@ -138,8 +140,17 @@ def require_csrf():
         abort(403)
 
 def owner():
-    if not session.get("owner"):
-        abort(403)
+    if not session.get("owner"): abort(403)
+    if AUTH_REQUIRED:
+        try: current=neon_identity.verify(session.get("auth_handle",""))
+        except neon_identity.AuthDenied:
+            session.clear()
+            abort(403)
+        except neon_identity.AuthUnavailable:
+            abort(503)
+        if current!=session["owner"]:
+            session.clear()
+            abort(403)
     return session["owner"]
 
 def get_order(order_id):
@@ -153,8 +164,9 @@ PAGE="""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewpor
 <h1>NodeDistro PC Diagnostics</h1><p><strong>LOCAL SANDBOX — TEST DATA ONLY</strong></p>
 <p>No real purchases, production licenses or tax collection. All desktop preview tools remain unlocked.</p>
 {% if not signed %}
-<form method="post" action="/login"><input type="hidden" name="csrf" value="{{ csrf }}"><label>Local test access code <input type="password" name="code" required></label> <button>Sign in to test</button></form>
+<form method="post" action="/login"><input type="hidden" name="csrf" value="{{ csrf }}"><p><label>Local test access code <input type="password" name="code" required></label></p>{% if auth_required %}<p><label>Verified Neon Auth email <input type="email" name="email" autocomplete="username" required maxlength="254"></label></p><p><label>Password <input type="password" name="password" autocomplete="current-password" required maxlength="1024"></label></p>{% endif %}<button>Sign in to test</button></form>
 {% else %}
+<form method="post" action="/logout"><input type="hidden" name="csrf" value="{{csrf}}"><button>Sign out</button></form>
 {% for key,p in plans.items() %}<article><strong>{{p.edition|title}} — {{p.term|title}}</strong><p>CAD {{'%.2f'|format(p.amount/100)}} · {{p.devices}} test PC activation(s)</p><form method="post" action="/checkout"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="plan" value="{{key}}"><input type="hidden" name="operation" value="{{operations[key]}}"><button>Test checkout</button></form></article>{% endfor %}
 <h2>My sandbox orders</h2>{% for o in orders %}<p><a href="{{url_for('status',order_id=o.id)}}">{{o.plan}} — check current Stripe status</a></p>{% else %}<p>No sandbox orders.</p>{% endfor %}
 {% endif %}</html>"""
@@ -164,16 +176,37 @@ def home():
     signed=bool(session.get("owner"))
     orders=[]
     if signed:
+        who=owner()
         with db() as c:
-            orders=c.execute("SELECT * FROM orders WHERE owner=? ORDER BY created DESC",(owner(),)).fetchall()
+            orders=c.execute("SELECT * FROM orders WHERE owner=? ORDER BY created DESC",(who,)).fetchall()
     return render_template_string(PAGE,signed=signed,csrf=csrf(),plans=PLANS,orders=orders,
-                                  operations={k:secrets.token_hex(16) for k in PLANS})
+                                  operations={k:secrets.token_hex(16) for k in PLANS},auth_required=AUTH_REQUIRED)
 
 @app.post("/login")
 def login():
     require_csrf()
     if not TEST_CODE or not secrets.compare_digest(request.form.get("code",""),TEST_CODE): abort(403)
-    if not session.get("owner"): session["owner"]=secrets.token_hex(32)
+    if AUTH_REQUIRED:
+        try:
+            handle,identity=neon_identity.sign_in(request.form.get("email",""),request.form.get("password",""))
+        except neon_identity.AuthDenied:
+            return "Sign-in failed. A verified Neon Auth account is required.",403
+        except neon_identity.AuthUnavailable:
+            return "Neon Auth is unavailable.",503
+        old=session.get("auth_handle")
+        if old: neon_identity.sign_out(old)
+        session.clear()
+        session["owner"]=identity
+        session["auth_handle"]=handle
+    elif not session.get("owner"):
+        session["owner"]=secrets.token_hex(32)
+    return redirect("/")
+
+@app.post("/logout")
+def logout():
+    require_csrf()
+    if session.get("auth_handle"): neon_identity.sign_out(session["auth_handle"])
+    session.clear()
     return redirect("/")
 
 @app.post("/checkout")

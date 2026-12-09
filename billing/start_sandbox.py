@@ -22,6 +22,7 @@ def main():
     prompt("NDPC_SANDBOX_ACCESS_CODE","Local checkout access code (16+ characters):", minimum=16)
     if secrets.compare_digest(os.environ["NDPC_SANDBOX_SESSION_SECRET"],os.environ["NDPC_SANDBOX_ACCESS_CODE"]):
         raise RuntimeError("Session secret and test access code must differ.")
+    os.environ["NDPC_NEON_AUTH_REQUIRED"]="1"
     import server
     server.verify_account()
     server.init()
