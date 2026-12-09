@@ -3,13 +3,18 @@ import json, os, secrets, sqlite3, time, hashlib, hmac, re
 from pathlib import Path
 from contextlib import contextmanager
 from urllib.parse import urlparse, parse_qs
+from werkzeug.middleware.proxy_fix import ProxyFix
+from hosting import origin_for, verify_hosted
+from threading import Lock
+from collections import defaultdict, deque
 import stripe
 from flask import Flask, request, session, abort, redirect, render_template_string, url_for, jsonify
 
 ROOT = Path(__file__).resolve().parent
 CAT = json.loads((ROOT / "catalog.json").read_text())
 PLANS = CAT["plans"]
-BASE = "http://127.0.0.1:8765"
+HOSTED = os.environ.get("NDPC_HOSTED_SANDBOX", "") == "1"
+BASE = origin_for(HOSTED, os.environ.get("NDPC_SANDBOX_ORIGIN",""))
 DB = ROOT / "sandbox.sqlite3"
 NEON_URL = os.environ.get("NDPC_SANDBOX_DATABASE_URL", "")
 KEY = os.environ.get("NDPC_STRIPE_TEST_KEY", "")
@@ -18,10 +23,17 @@ WEBHOOK = os.environ.get("NDPC_STRIPE_TEST_WEBHOOK_SECRET", "")
 TEST_CODE = os.environ.get("NDPC_SANDBOX_ACCESS_CODE", "")
 AUTH_REQUIRED = os.environ.get("NDPC_NEON_AUTH_REQUIRED", "0") == "1"
 import neon_identity
+neon_identity.ORIGIN = BASE
 app = Flask(__name__)
 app.secret_key = SIGNING or secrets.token_hex(32)
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
-                  MAX_CONTENT_LENGTH=1024*1024, TRUSTED_HOSTS=["127.0.0.1"])
+                  MAX_CONTENT_LENGTH=1024*1024, TRUSTED_HOSTS=[urlparse(BASE).hostname],
+                  SESSION_COOKIE_SECURE=HOSTED, SESSION_COOKIE_NAME="__Host-ndpc-sandbox" if HOSTED else "ndpc-local")
+if HOSTED:
+    verify_hosted(HOSTED,AUTH_REQUIRED,NEON_URL,os.environ.get("NDPC_HOSTED_STAGING_APPROVED",""))
+    app.wsgi_app=ProxyFix(app.wsgi_app,x_for=1,x_proto=1)
+_attempts=defaultdict(deque)
+_rate_lock=Lock()
 stripe.api_key = KEY
 stripe.max_network_retries = 2
 
@@ -117,8 +129,27 @@ def verify_account():
 
 @app.before_request
 def local_only():
-    if request.remote_addr != "127.0.0.1":
+    if HOSTED:
+        if not request.is_secure or request.host!=urlparse(BASE).hostname:
+            abort(403)
+        if request.method=="POST" and request.endpoint in {"login","checkout","test_license","portal"}:
+            limit=10 if request.endpoint=="login" else 60
+            now=time.monotonic()
+            with _rate_lock:
+                for key,queue in list(_attempts.items()):
+                    while queue and now-queue[0]>60: queue.popleft()
+                    if not queue: del _attempts[key]
+                key=(request.remote_addr,request.endpoint)
+                if key not in _attempts and len(_attempts)>=4096: abort(429)
+                q=_attempts[key]
+                if len(q)>=limit: abort(429)
+                q.append(now)
+    elif request.remote_addr != "127.0.0.1":
         abort(403)
+
+@app.get("/healthz")
+def health():
+    return jsonify(status="ok",environment="sandbox",hosted=HOSTED)
 
 @app.after_request
 def private_response(response):
@@ -126,6 +157,8 @@ def private_response(response):
     response.headers["Referrer-Policy"]="no-referrer"
     response.headers["X-Content-Type-Options"]="nosniff"
     response.headers["X-Frame-Options"]="DENY"
+    response.headers["Content-Security-Policy"]="default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+    if HOSTED: response.headers["Strict-Transport-Security"]="max-age=31536000"
     return response
 
 def csrf():
@@ -161,7 +194,7 @@ def get_order(order_id):
 
 PAGE="""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>NodeDistro sandbox billing</title>
 <style>body{font:16px system-ui;background:#101b2e;color:#eaf1ff;max-width:900px;margin:40px auto;padding:20px}a{color:#a8ccff}button{padding:10px;background:#a8ccff;color:#102034;border:0;border-radius:6px}article{padding:15px;margin:12px 0;border:1px solid #536985;border-radius:8px}input{padding:8px}small{color:#bdcce0}</style>
-<h1>NodeDistro PC Diagnostics</h1><p><strong>LOCAL SANDBOX — TEST DATA ONLY</strong></p>
+<h1>NodeDistro PC Diagnostics</h1><p><strong>RESTRICTED SANDBOX — TEST DATA ONLY</strong></p>
 <p>No real purchases, production licenses or tax collection. All desktop preview tools remain unlocked.</p>
 {% if not signed %}
 <form method="post" action="/login"><input type="hidden" name="csrf" value="{{ csrf }}"><p><label>Local test access code <input type="password" name="code" required></label></p>{% if auth_required %}<p><label>Verified Neon Auth email <input type="email" name="email" autocomplete="username" required maxlength="254"></label></p><p><label>Password <input type="password" name="password" autocomplete="current-password" required maxlength="1024"></label></p>{% endif %}<button>Sign in to test</button></form>
@@ -389,6 +422,7 @@ def webhook():
     return "",200
 
 if __name__=="__main__":
+    if HOSTED: raise RuntimeError("Use the hosted WSGI entry point, not the development server.")
     verify_account()
     init()
     print("Sandbox storage: "+("Neon ndpc_sandbox" if NEON_URL else "local SQLite"))

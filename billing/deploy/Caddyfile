@@ -1,0 +1,3 @@
+{$NDPC_STAGING_HOST} {
+    reverse_proxy billing:8765
+}

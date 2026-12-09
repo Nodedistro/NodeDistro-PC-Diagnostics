@@ -1,0 +1,42 @@
+services:
+  billing:
+    build:
+      context: ..
+    env_file:
+      - ./.env.hosted
+    environment:
+      NDPC_HOSTED_SANDBOX: "1"
+      NDPC_NEON_AUTH_REQUIRED: "1"
+    expose:
+      - "8765"
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    networks:
+      - billing_net
+  proxy:
+    image: caddy:2-alpine
+    env_file:
+      - ./.env.proxy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+    depends_on:
+      - billing
+    networks:
+      - billing_net
+networks:
+  billing_net:
+volumes:
+  caddy_data:
+  caddy_config:

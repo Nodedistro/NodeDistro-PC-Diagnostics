@@ -7,3 +7,6 @@ dist/
 /billing/.env*
 /billing/__pycache__/
 /billing/.venv/
+
+/billing/deploy/.env.hosted
+/billing/deploy/.env.proxy

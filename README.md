@@ -26,3 +26,5 @@ For authorized sandbox operators on Windows, `billing/Start-Sandbox.cmd` starts 
 Sandbox regression tests cover mocked Checkout, subscription changes, refund/dispute checks, ownership isolation and concurrent activation limits. No real purchases are used.
 
 Guided sandbox startup now requires an existing verified Neon Auth account and a local access code, with upstream session checks and account-scoped test orders. This is local development only; real endpoint and checkout testing remain pending.
+
+A restricted hosted sandbox package is available under billing/deploy/ (Gunicorn, Docker Compose and Caddy TLS). Deployment requires an authorized hosting target, private secrets and verified testing. No public or live billing is enabled.

@@ -1,0 +1,9 @@
+*
+!requirements.txt
+!requirements-hosted.txt
+!server.py
+!neon_identity.py
+!hosting.py
+!wsgi.py
+!catalog.json
+!Dockerfile

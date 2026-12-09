@@ -1,0 +1,31 @@
+name: Sandbox backend validation
+on:
+  push:
+    paths:
+      - 'billing/**'
+      - '.github/workflows/billing.yml'
+  pull_request:
+    paths:
+      - 'billing/**'
+      - '.github/workflows/billing.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r billing/requirements-hosted.txt
+      - run: python -m unittest discover -s billing -p 'test_*.py'
+      - run: docker build -t ndpc-sandbox-ci billing
+      - name: Check unconfigured hosted startup fails closed
+        run: |
+          if docker run --rm -e NDPC_HOSTED_SANDBOX=1 ndpc-sandbox-ci; then
+            echo "Unsafe startup"
+            exit 1
+          fi
