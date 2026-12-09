@@ -19,7 +19,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Test sandbox price catalog
+      - name: Install sandbox test dependencies
+        shell: cmd
+        run: python -m pip install -r billing\requirements.txt
+      - name: Test sandbox price catalog and license limits
         shell: cmd
         run: python -m unittest discover -s billing -p "test_*.py"
       - name: Compile native C# and build MSI

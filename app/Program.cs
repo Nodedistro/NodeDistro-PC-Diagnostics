@@ -17,8 +17,8 @@ using System.Web.Script.Serialization;
 [assembly: AssemblyTitle("NodeDistro PC Diagnostics")]
 [assembly: AssemblyCompany("NodeDistro")]
 [assembly: AssemblyProduct("NodeDistro PC Diagnostics")]
-[assembly: AssemblyVersion("0.8.2.0")]
-[assembly: AssemblyFileVersion("0.8.2.0")]
+[assembly: AssemblyVersion("0.8.3.0")]
+[assembly: AssemblyFileVersion("0.8.3.0")]
 
 internal static class Program {
     [STAThread] static int Main(string[] args) {
@@ -48,7 +48,7 @@ internal sealed class MainWindow : Form {
     string updateText="Not checked yet.";
     readonly Dictionary<string,double> peaks=new Dictionary<string,double>();
     public MainWindow(){
-        Text="NodeDistro PC Diagnostics | 0.8.2 Preview";StartPosition=FormStartPosition.CenterScreen;Size=new Size(1160,780);MinimumSize=new Size(930,590);Font=new Font("Segoe UI",10);
+        Text="NodeDistro PC Diagnostics | 0.8.3 Preview";StartPosition=FormStartPosition.CenterScreen;Size=new Size(1160,780);MinimumSize=new Size(930,590);Font=new Font("Segoe UI",10);
         nav.Dock=DockStyle.Left;nav.Width=238;nav.FlowDirection=FlowDirection.TopDown;nav.WrapContents=false;nav.AutoScroll=true;nav.Padding=new Padding(12);nav.BackColor=Color.FromArgb(21,33,54);
         nav.Controls.Add(new Label{Text="NODEDISTRO\r\nPC DIAGNOSTICS",ForeColor=Color.White,Font=new Font("Segoe UI",17,FontStyle.Bold),Width=205,Height=78});
         var main=new Panel{Dock=DockStyle.Fill,Padding=new Padding(18),BackColor=Color.FromArgb(240,244,249)};
@@ -170,12 +170,67 @@ internal sealed class MainWindow : Form {
             Page("USB media creation","Copying and verifying files...");Work(()=>UsbMedia.CopyWindows(src,dst),view);
         }
     }
-    void Updates(){Page("Application updates","Installed 0.8.2\r\n"+updateText+"\r\nUnsigned packages require manual review and installation.");Button("Check now",()=>CheckUpdates(true));Button("Official releases",()=>Open(Release));}
+    void Updates(){Page("Application updates","Installed 0.8.3\r\n"+updateText+"\r\nUnsigned packages require manual review and installation.");Button("Check now",()=>CheckUpdates(true));Button("Official releases",()=>Open(Release));}
     async void CheckUpdates(bool explicitCheck){
-        try{string result=await Task.Run(()=>{var req=(HttpWebRequest)WebRequest.Create(Website+"version.json");req.Timeout=5000;req.ReadWriteTimeout=5000;req.AllowAutoRedirect=false;using(var res=req.GetResponse())using(var reader=new StreamReader(res.GetResponseStream())){char[] b=new char[4097];int n=reader.ReadBlock(b,0,b.Length);if(n>4096)throw new InvalidDataException();var data=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(new string(b,0,n));Version v;if(!Version.TryParse(Convert.ToString(data["version"]),out v))throw new InvalidDataException();return v>new Version(0,8,2)?"New preview available: "+v:"Published version: "+v;}});updateText=result;}catch{updateText="Update check unavailable. Review official releases manually.";}
-        if(IsDisposed)return;if(heading.Text=="Application updates")output.Text="Installed 0.8.2\r\n"+updateText+"\r\nNo unattended installation of unsigned previews.";else if(updateText.StartsWith("New preview")&&!busy)status.Text=updateText;
+        try{string result=await Task.Run(()=>{var req=(HttpWebRequest)WebRequest.Create(Website+"version.json");req.Timeout=5000;req.ReadWriteTimeout=5000;req.AllowAutoRedirect=false;using(var res=req.GetResponse())using(var reader=new StreamReader(res.GetResponseStream())){char[] b=new char[4097];int n=reader.ReadBlock(b,0,b.Length);if(n>4096)throw new InvalidDataException();var data=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(new string(b,0,n));Version v;if(!Version.TryParse(Convert.ToString(data["version"]),out v))throw new InvalidDataException();return v>new Version(0,8,3)?"New preview available: "+v:"Published version: "+v;}});updateText=result;}catch{updateText="Update check unavailable. Review official releases manually.";}
+        if(IsDisposed)return;if(heading.Text=="Application updates")output.Text="Installed 0.8.3\r\n"+updateText+"\r\nNo unattended installation of unsigned previews.";else if(updateText.StartsWith("New preview")&&!busy)status.Text=updateText;
     }
-    void Editions(){Page("NodeDistro editions",Resource("Editions.json")+"\r\nSandbox catalog configured. All preview tools remain unlocked. Public purchases and license activation are disabled.");Button("Compare editions",()=>Open(Website+"#editions"));Button("Local sandbox billing",()=>Open("http://127.0.0.1:8765/"));Button("Inventory CSV",ExportInventory);}
+    void Editions(){Page("NodeDistro editions",Resource("Editions.json")+"\r\nSandbox catalog configured. All preview tools remain unlocked. Public purchases are disabled. Local test license activation is available with the sandbox server.");Button("Compare editions",()=>Open(Website+"#editions"));Button("Buy with test checkout",()=>Open("http://127.0.0.1:8765/"));Button("Test license activation",TestLicense);Button("Inventory CSV",ExportInventory);}
+    void TestLicense(){
+        Page("Test license activation","Sandbox only. Start the local billing service, complete a test checkout, then copy the NDPC-TEST key from the order page.\r\nAll preview features remain unlocked. No production license is granted.");
+        Button("Buy with test checkout",()=>Open("http://127.0.0.1:8765/"));
+        Button("Activate / verify / deactivate",()=> {
+            using(var d=new Form{Text="NodeDistro test license",Size=new Size(720,275),StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false}){
+                var key=new TextBox{Left=20,Top=48,Width=660,UseSystemPasswordChar=true,MaxLength=74};
+                var label=new Label{Left=20,Top=16,Width=660,Height=28,Text="Paste the NDPC-TEST license from your local test checkout"};
+                var result=new Label{Left=20,Top=128,Width=660,Height=90,Text="No verification performed."};
+                d.Controls.Add(label);d.Controls.Add(key);d.Controls.Add(result);
+                foreach(string action in new[]{"activate","verify","deactivate"}){
+                    string chosen=action;
+                    var b=new Button{Text=action,Left=20+120*d.Controls.OfType<Button>().Count(),Top=88,Width=110,Height=32};
+                    b.Click+=async (sender,args)=>{
+                        string value=key.Text.Trim().ToUpperInvariant();
+                        if(!System.Text.RegularExpressions.Regex.IsMatch(value,@"^NDPC-TEST-[0-9A-F]{64}$")){result.Text="Enter a valid sandbox key.";return;}
+                        foreach(var control in d.Controls.OfType<Button>())control.Enabled=false;
+                        result.Text="Checking local sandbox server...";
+                        try{
+                            string reply=await Task.Run(()=>RequestTestLicense(chosen,value));
+                            if(!d.IsDisposed)result.Text=reply;
+                        }catch(Exception){if(!d.IsDisposed)result.Text="Test service unavailable or response could not be verified. Start billing/server.py locally.";}
+                        finally{if(!d.IsDisposed)foreach(var control in d.Controls.OfType<Button>())control.Enabled=true;}
+                    };
+                    d.Controls.Add(b);
+                }
+                d.ShowDialog(this);
+            }
+        });
+    }
+    static string RequestTestLicense(string action,string key){
+        string machine;
+        using(var baseKey=Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.LocalMachine,Microsoft.Win32.RegistryView.Registry64))
+        using(var reg=baseKey.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography")){
+            machine=reg==null?null:reg.GetValue("MachineGuid") as string;
+        }
+        if(String.IsNullOrWhiteSpace(machine))throw new InvalidOperationException("Windows installation ID unavailable.");
+        string id;
+        using(var sha=SHA256.Create())id=BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes("NodeDistro-PC-Diagnostics-sandbox-v1:"+machine))).Replace("-","").ToLowerInvariant();
+        var serializer=new JavaScriptSerializer();
+        byte[] data=Encoding.UTF8.GetBytes(serializer.Serialize(new{key=key,device=id}));
+        var req=(HttpWebRequest)WebRequest.Create("http://127.0.0.1:8765/api/test-license/"+action);
+        req.Proxy=null;req.Method="POST";req.ContentType="application/json";req.ContentLength=data.Length;req.AllowAutoRedirect=false;req.Timeout=20000;req.ReadWriteTimeout=20000;
+        using(var stream=req.GetRequestStream())stream.Write(data,0,data.Length);
+        WebResponse response;
+        try{response=req.GetResponse();}catch(WebException ex){if(ex.Response==null)throw;response=ex.Response;}
+        using(response)using(var reader=new StreamReader(response.GetResponseStream())){
+            char[] buffer=new char[4097];int n=reader.ReadBlock(buffer,0,buffer.Length);if(n>4096)throw new InvalidDataException();
+            var obj=serializer.Deserialize<Dictionary<string,object>>(new string(buffer,0,n));
+            if(!obj.ContainsKey("message"))throw new InvalidDataException();
+            if(obj.ContainsKey("ok")&&obj["ok"] is bool&&(bool)obj["ok"]&&obj.ContainsKey("environment")&&Convert.ToString(obj["environment"])=="sandbox"){
+                return Convert.ToString(obj["message"])+"\r\n"+Convert.ToString(obj["edition"])+" | "+Convert.ToString(obj["term"])+" | Devices "+Convert.ToString(obj["devices"])+"/"+Convert.ToString(obj["limit"])+"\r\nSandbox verification only.";
+            }
+            return "Not verified: "+Convert.ToString(obj["message"]);
+        }
+    }
     static string Resource(string name){using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream(name))using(var r=new StreamReader(s))return r.ReadToEnd();}
     void ExportInventory(){using(var d=new SaveFileDialog{Filter="CSV (*.csv)|*.csv",FileName="NodeDistro-Inventory.csv"}){if(d.ShowDialog(this)!=DialogResult.OK)return;var s=new StringBuilder("Category,Item,Value\r\n");foreach(var row in Query(Cim,"SELECT Name,NumberOfLogicalProcessors FROM Win32_Processor")){s.AppendLine("CPU,Model,"+Csv(Str(row,"Name")));s.AppendLine("CPU,Logical processors,"+Csv(Str(row,"NumberOfLogicalProcessors")));row.Dispose();}foreach(var row in Query(Storage,"SELECT FriendlyName,Size,HealthStatus FROM MSFT_Disk")){s.AppendLine("Disk,Model,"+Csv(Str(row,"FriendlyName")));s.AppendLine("Disk,Size bytes,"+Csv(Str(row,"Size")));s.AppendLine("Disk,Health status,"+Csv(Str(row,"HealthStatus")));row.Dispose();}File.WriteAllText(d.FileName,s.ToString(),Encoding.UTF8);status.Text="Local inventory saved.";}}
     static string Csv(string s){if(s.TrimStart().Length>0&&"=+-@".Contains(s.TrimStart()[0]))s="'"+s;return "\""+s.Replace("\"","\"\"")+"\"";}

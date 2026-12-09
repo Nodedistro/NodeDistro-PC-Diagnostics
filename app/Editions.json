@@ -63,5 +63,5 @@
   "currency": "CAD",
   "taxIncluded": false,
   "checkoutEnabled": false,
-  "billingStatus": "Sandbox catalog created; local test checkout source available. Public purchases and license activation disabled."
+  "billingStatus": "Sandbox Checkout and test license activation available in local development server; public purchases disabled."
 }

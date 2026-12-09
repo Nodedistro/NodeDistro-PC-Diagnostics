@@ -1,9 +1,9 @@
-"""Local-only Stripe sandbox checkout. Never grants production licenses."""
-import json, os, secrets, sqlite3, time
+"""Local-only Stripe sandbox checkout and device licenses. Never grants production licenses."""
+import json, os, secrets, sqlite3, time, hashlib, hmac, re
 from pathlib import Path
 from contextlib import contextmanager
 import stripe
-from flask import Flask, request, session, abort, redirect, render_template_string, url_for
+from flask import Flask, request, session, abort, redirect, render_template_string, url_for, jsonify
 
 ROOT = Path(__file__).resolve().parent
 CAT = json.loads((ROOT / "catalog.json").read_text())
@@ -38,6 +38,11 @@ def init():
           id TEXT PRIMARY KEY, owner TEXT NOT NULL, plan TEXT NOT NULL,
           created INTEGER NOT NULL, stripe_session TEXT UNIQUE,
           checkout_url TEXT);
+        CREATE TABLE IF NOT EXISTS licenses(
+          order_id TEXT PRIMARY KEY REFERENCES orders(id), key_hash TEXT UNIQUE NOT NULL);
+        CREATE TABLE IF NOT EXISTS activations(
+          order_id TEXT NOT NULL REFERENCES licenses(order_id),
+          device TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(order_id,device));
         CREATE TABLE IF NOT EXISTS events(
           id TEXT PRIMARY KEY, type TEXT NOT NULL, received INTEGER NOT NULL);
         """)
@@ -90,11 +95,11 @@ def get_order(order_id):
 PAGE="""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>NodeDistro sandbox billing</title>
 <style>body{font:16px system-ui;background:#101b2e;color:#eaf1ff;max-width:900px;margin:40px auto;padding:20px}a{color:#a8ccff}button{padding:10px;background:#a8ccff;color:#102034;border:0;border-radius:6px}article{padding:15px;margin:12px 0;border:1px solid #536985;border-radius:8px}input{padding:8px}small{color:#bdcce0}</style>
 <h1>NodeDistro PC Diagnostics</h1><p><strong>LOCAL SANDBOX — TEST DATA ONLY</strong></p>
-<p>No real purchases, customer licenses or tax collection. All desktop preview tools remain unlocked.</p>
+<p>No real purchases, production licenses or tax collection. All desktop preview tools remain unlocked.</p>
 {% if not signed %}
 <form method="post" action="/login"><input type="hidden" name="csrf" value="{{ csrf }}"><label>Local test access code <input type="password" name="code" required></label> <button>Sign in to test</button></form>
 {% else %}
-{% for key,p in plans.items() %}<article><strong>{{p.edition|title}} — {{p.term|title}}</strong><p>CAD {{'%.2f'|format(p.amount/100)}} · {{p.devices}} planned PC activation(s)</p><form method="post" action="/checkout"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="plan" value="{{key}}"><input type="hidden" name="operation" value="{{operations[key]}}"><button>Test checkout</button></form></article>{% endfor %}
+{% for key,p in plans.items() %}<article><strong>{{p.edition|title}} — {{p.term|title}}</strong><p>CAD {{'%.2f'|format(p.amount/100)}} · {{p.devices}} test PC activation(s)</p><form method="post" action="/checkout"><input type="hidden" name="csrf" value="{{csrf}}"><input type="hidden" name="plan" value="{{key}}"><input type="hidden" name="operation" value="{{operations[key]}}"><button>Test checkout</button></form></article>{% endfor %}
 <h2>My sandbox orders</h2>{% for o in orders %}<p><a href="{{url_for('status',order_id=o.id)}}">{{o.plan}} — check current Stripe status</a></p>{% else %}<p>No sandbox orders.</p>{% endfor %}
 {% endif %}</html>"""
 
@@ -144,7 +149,11 @@ def checkout():
         return "Sandbox checkout unavailable; repeat the same request to retry safely.",502
 
 def read_status(row):
-    if not row["stripe_session"]: return "Not started",None
+    result, customer, _ = payment_state(row)
+    return result, customer
+
+def payment_state(row):
+    if not row["stripe_session"]: return "Not started",None,False
     p=PLANS[row["plan"]]
     s=stripe.checkout.Session.retrieve(row["stripe_session"])
     if s.livemode or s.client_reference_id!=row["id"] or s.mode!=p["mode"] or s.currency!="cad":
@@ -153,26 +162,115 @@ def read_status(row):
     if items.has_more or len(items.data)!=1 or items.data[0].price.id!=p["price"] or items.data[0].quantity!=1 or s.amount_total!=p["amount"]:
         raise ValueError("Price mismatch")
     if s.status!="complete" or s.payment_status!="paid":
-        return "Checkout: "+str(s.status)+" / payment: "+str(s.payment_status),None
+        return "Checkout: "+str(s.status)+" / payment: "+str(s.payment_status),None,False
     if p["mode"]=="subscription":
         sub=stripe.Subscription.retrieve(s.subscription)
         if sub.livemode or sub.customer!=s.customer or len(sub["items"].data)!=1 or sub["items"].data[0].price.id!=p["price"]:
             raise ValueError("Subscription mismatch")
-        return "Stripe subscription status: "+str(sub.status)+(" (cancels at period end)" if sub.cancel_at_period_end else ""),s.customer
-    intent=stripe.PaymentIntent.retrieve(s.payment_intent)
-    if intent.livemode or intent.currency!="cad" or intent.amount_received!=p["amount"] or intent.status!="succeeded":
-        return "Lifetime payment not confirmed",None
+        if sub["items"].data[0].quantity!=1:
+            raise ValueError("Subscription quantity mismatch")
+        result="Stripe subscription status: "+str(sub.status)+(" (cancels at period end)" if sub.cancel_at_period_end else "")
+        if sub.status!="active" or not sub.latest_invoice:
+            return result,s.customer,False
+        invoice=stripe.Invoice.retrieve(sub.latest_invoice)
+        if invoice.livemode or invoice.customer!=s.customer or invoice.currency!="cad" or invoice.status!="paid" or invoice.amount_paid!=p["amount"]:
+            return result+"; latest invoice not confirmed",s.customer,False
+        # Support the legacy single PaymentIntent field and newer InvoicePayment objects.
+        pi=invoice.get("payment_intent")
+        if not pi:
+            payments=stripe.InvoicePayment.list(invoice=invoice.id,limit=10)
+            paid=[x for x in payments.data if x.status=="paid" and x.payment.type=="payment_intent"]
+            if payments.has_more or len(paid)!=1:
+                return result+"; invoice payment not confirmed",s.customer,False
+            pi=paid[0].payment.payment_intent
+        return result,s.customer,confirmed_charge(pi,p["amount"],s.customer)
+    valid=confirmed_charge(s.payment_intent,p["amount"],s.customer)
+    return ("Sandbox lifetime payment confirmed" if valid else "Lifetime payment not confirmed or refunded/disputed"),s.customer,valid
+
+def confirmed_charge(pi,amount,customer):
+    if not pi: return False
+    intent=stripe.PaymentIntent.retrieve(pi)
+    if (intent.livemode or intent.currency!="cad" or intent.customer!=customer or
+        intent.amount_received!=amount or intent.status!="succeeded" or not intent.latest_charge):
+        return False
     charge=stripe.Charge.retrieve(intent.latest_charge)
-    if charge.refunded or charge.amount_refunded or charge.disputed:
-        return "Lifetime payment refunded or disputed",s.customer
-    return "Sandbox lifetime payment confirmed",s.customer
+    return not charge.livemode and charge.paid and not charge.refunded and not charge.amount_refunded and not charge.disputed
+
+def license_key(order_id):
+    # Stable random-looking test key; only its digest is stored. Requires persistent session secret.
+    digest=hmac.new(app.secret_key.encode(),("ndpc-test-license-v1:"+order_id).encode(),hashlib.sha256).hexdigest()
+    return "NDPC-TEST-"+digest.upper()
+
+def key_hash(key):
+    return hashlib.sha256(key.encode("ascii")).hexdigest()
+
+def issue_license(row):
+    key=license_key(row["id"])
+    with db() as c:
+        c.execute("INSERT OR IGNORE INTO licenses(order_id,key_hash) VALUES(?,?)",(row["id"],key_hash(key)))
+        existing=c.execute("SELECT key_hash FROM licenses WHERE order_id=?",(row["id"],)).fetchone()
+        if not secrets.compare_digest(existing["key_hash"],key_hash(key)):
+            raise ValueError("Local signing secret changed; restore the original test configuration")
+    return key
+
+def change_device(order_id,device,limit,action):
+    # BEGIN IMMEDIATE serializes the count and insert even across concurrent requests.
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        exists=c.execute("SELECT 1 FROM activations WHERE order_id=? AND device=?",(order_id,device)).fetchone()
+        count=c.execute("SELECT COUNT(*) FROM activations WHERE order_id=?",(order_id,)).fetchone()[0]
+        if action=="deactivate":
+            c.execute("DELETE FROM activations WHERE order_id=? AND device=?",(order_id,device))
+            return True,count-int(bool(exists))
+        if action=="verify": return bool(exists),count
+        if exists: return True,count
+        if count>=limit: return False,count
+        c.execute("INSERT INTO activations VALUES(?,?,?)",(order_id,device,int(time.time())))
+        return True,count+1
+
+@app.post("/api/test-license/<action>")
+def test_license(action):
+    # No browser cross-origin requests; native desktop client sends JSON.
+    if action not in ("activate","verify","deactivate") or request.headers.get("Origin") or not request.is_json:
+        abort(403)
+    data=request.get_json(silent=True)
+    if not isinstance(data,dict): abort(400)
+    key=data.get("key","")
+    device=data.get("device","")
+    if not isinstance(key,str) or not re.fullmatch(r"NDPC-TEST-[0-9A-F]{64}",key) or not isinstance(device,str) or not re.fullmatch(r"[0-9a-f]{64}",device):
+        return jsonify(ok=False,message="Invalid test key or device identifier"),400
+    with db() as c:
+        row=c.execute("SELECT orders.* FROM orders JOIN licenses ON licenses.order_id=orders.id WHERE licenses.key_hash=?",(key_hash(key),)).fetchone()
+    if not row: return jsonify(ok=False,message="Test license not found"),404
+    p=PLANS[row["plan"]]
+    # Deactivation remains possible even when payment is no longer valid.
+    if action!="deactivate":
+        try:
+            _,_,valid=payment_state(row)
+        except (stripe.StripeError,ValueError,AttributeError):
+            return jsonify(ok=False,message="Stripe status could not be verified"),503
+        if not valid: return jsonify(ok=False,message="Payment or subscription is not currently valid"),403
+    ok,count=change_device(row["id"],device,p["devices"],action)
+    return jsonify(ok=ok,environment="sandbox",edition=p["edition"],term=p["term"],devices=count,limit=p["devices"],message=("Test device "+("deactivated" if action=="deactivate" else "verified") if ok else "Device limit reached or device not activated")),(200 if ok else 409)
+
+@app.post("/deactivate-all/<order_id>")
+def deactivate_all(order_id):
+    require_csrf()
+    row=get_order(order_id)
+    with db() as c:
+        c.execute("DELETE FROM activations WHERE order_id=?",(row["id"],))
+    return redirect(url_for("status",order_id=order_id))
 
 @app.get("/status/<order_id>")
 def status(order_id):
     row=get_order(order_id)
-    try: result,customer=read_status(row)
-    except (stripe.StripeError,ValueError): return "Unable to verify Stripe status. No license granted.",502
-    return render_template_string("""<h1>Sandbox payment status</h1><p>{{result}}</p><p>No production license granted.</p>{% if customer %}<form method="post" action="{{url_for('portal',order_id=oid)}}"><input type="hidden" name="csrf" value="{{csrf}}"><button>Test billing portal</button></form>{% endif %}<p><a href="/">Back to plans</a></p>""",result=result,customer=customer,oid=order_id,csrf=csrf())
+    try:
+        result,customer,valid=payment_state(row)
+        key=issue_license(row) if valid else None
+        with db() as c:
+            count=c.execute("SELECT COUNT(*) FROM activations WHERE order_id=?",(row["id"],)).fetchone()[0]
+    except (stripe.StripeError,ValueError,AttributeError): return "Unable to verify Stripe status. No license granted.",502
+    return render_template_string("""<h1>Sandbox payment status</h1><p>{{result}}</p><p>No production license granted.</p>{% if key %}<h2>Your test license</h2><p><code style="overflow-wrap:anywhere">{{key}}</code></p><p>Copy this key into the desktop Test license screen. Keep it private.</p><p>Activated devices: {{count}} / {{limit}}</p><form method="post" action="{{url_for('deactivate_all',order_id=oid)}}"><input type="hidden" name="csrf" value="{{csrf}}"><button>Deactivate all test devices</button></form>{% endif %}{% if customer %}<form method="post" action="{{url_for('portal',order_id=oid)}}"><input type="hidden" name="csrf" value="{{csrf}}"><button>Test billing portal</button></form>{% endif %}<p><a href="/">Back to plans</a></p>""",result=result,customer=customer,oid=order_id,csrf=csrf(),key=key,count=count,limit=PLANS[row["plan"]]["devices"])
 
 @app.post("/portal/<order_id>")
 def portal(order_id):
@@ -184,7 +282,7 @@ def portal(order_id):
         result=stripe.billing_portal.Session.create(customer=customer,return_url=BASE+"/status/"+order_id)
         if not result.url.startswith("https://billing.stripe.com/"): abort(502)
         return redirect(result.url,303)
-    except (stripe.StripeError,ValueError):
+    except (stripe.StripeError,ValueError,AttributeError):
         return "Sandbox portal unavailable. Configure it in the test dashboard.",502
 
 @app.post("/webhook")

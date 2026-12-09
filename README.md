@@ -1,4 +1,4 @@
-# NodeDistro PC Diagnostics — native C# preview 0.8.2
+# NodeDistro PC Diagnostics — native C# preview 0.8.3
 
 Windows x64 WinForms application compiled directly to an EXE; no PowerShell launcher, runtime scripts or build scripts. Uses Windows WMI/Storage APIs and native Windows utilities. Build with Python 3, .NET Framework compiler and .NET SDK 8 on Windows: python build/build.py. CI uses cmd and Python for compilation and MSI installation checks. Recovery ISO builder uses ADK batch tools.
 
@@ -16,3 +16,5 @@ Free CAD $0. Premium CAD $4.99/month, $39.99/year, $99.99 lifetime (1 PC planned
 
 ## Sandbox payment development
 Stripe test products and six prices are configured. A local-only test Checkout and billing portal harness is in billing/. Public checkout, production license activation and real tax collection remain disabled. See billing/README.md for prerequisites and limitations.
+
+Local sandbox license keys and activation are implemented in billing/server.py. Use the desktop edition screen to open local Checkout or activate/verify/deactivate a test license. Preview features are not gated. See billing/README.md.
